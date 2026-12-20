@@ -1,0 +1,53 @@
+name: Refresh dashboard
+on:
+  schedule:
+    # US 08:30 / 12:30 / 16:45 ET  (both DST offsets; scripts/gate.py lets only the right one through)
+    - cron: "30 12 * * 1-5"
+    - cron: "30 13 * * 1-5"
+    - cron: "30 16 * * 1-5"
+    - cron: "30 17 * * 1-5"
+    - cron: "45 20 * * 1-5"
+    - cron: "45 21 * * 1-5"
+    # India 08:30 / 12:30 / 16:15 IST (UTC+5:30, no DST)
+    - cron: "0 3 * * 1-5"
+    - cron: "0 7 * * 1-5"
+    - cron: "45 10 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      market: { description: "US or IN (blank = gate decides)", required: false, default: "" }
+      phase:  { description: "pre | mid | close",               required: false, default: "close" }
+      demo:   { description: "synthetic data (true/false)",     required: false, default: "false" }
+permissions:
+  contents: write
+concurrency: { group: refresh, cancel-in-progress: false }
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - id: gate
+        run: |
+          python scripts/gate.py
+          if [ -n "${{ github.event.inputs.market }}" ]; then
+            echo "market=${{ github.event.inputs.market }}" >> $GITHUB_OUTPUT
+            echo "phase=${{ github.event.inputs.phase }}"   >> $GITHUB_OUTPUT
+          fi
+      - name: Run pipeline
+        if: steps.gate.outputs.market != ''
+        run: |
+          DEMO=""; [ "${{ github.event.inputs.demo }}" = "true" ] && DEMO="--demo"
+          python pipeline.py --market ${{ steps.gate.outputs.market }} --phase ${{ steps.gate.outputs.phase }} $DEMO
+          python build.py
+      - name: Commit
+        if: steps.gate.outputs.market != ''
+        run: |
+          git config user.name  "dashboard-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data docs
+          git diff --cached --quiet && exit 0
+          git commit -m "data: ${{ steps.gate.outputs.market }} ${{ steps.gate.outputs.phase }} $(date -u +%FT%TZ)"
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && break || sleep 5; done

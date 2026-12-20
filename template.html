@@ -24,7 +24,7 @@ button[aria-pressed=true],.tab.on{background:var(--acc);border-color:var(--acc);
 .g2{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
 .mut{color:var(--mut)}.sm{font-size:12px}.up{color:var(--up)}.dn{color:var(--dn)}
 .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor}
-.AGGRESSIVE{color:var(--up)}.SELECTIVE{color:var(--warn)}.DEFENSIVE{color:var(--dn)}
+.PRESS{color:var(--up)}.SELECTIVE{color:var(--warn)}.DEFEND{color:var(--dn)}
 .Up{color:var(--up)}.Down{color:var(--dn)}.Choppy{color:var(--chop)}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp{flex:1}
 .status{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -39,7 +39,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .scroll{overflow-x:auto}
 .strip{display:flex;gap:3px;flex-wrap:wrap;margin-top:8px}
 .strip i{width:14px;height:14px;border-radius:3px;display:block}
-.strip .AGGRESSIVE{background:var(--up)}.strip .SELECTIVE{background:var(--warn)}.strip .DEFENSIVE{background:var(--dn)}
+.strip .PRESS{background:var(--up)}.strip .SELECTIVE{background:var(--warn)}.strip .DEFEND{background:var(--dn)}
 ul.why{margin:6px 0 0;padding-left:18px}
 .tag{font-size:11px;padding:1px 6px;border-radius:5px;background:var(--line);color:var(--txt);margin-right:4px}
 .banner{background:#4a3b0f;color:#ffe08a;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px}
@@ -67,8 +67,8 @@ details summary{cursor:pointer;color:var(--mut)}
 </div>
 <script id="seed" type="application/json">__SEED__</script>
 <script>
-const SCHEDULE={US:{tz:'ET',t:['08:30','12:30','16:45'],labels:['Pre-market','Midday','After close']},
-                IN:{tz:'IST',t:['08:30','12:30','16:15'],labels:['Pre-open','Midday','After close']}};
+const SCHEDULE={US:{tz:'ET',t:['09:00','12:30','16:45'],labels:['Pre-market','Midday','After close']},
+                IN:{tz:'IST',t:['09:20','12:30','16:15'],labels:['Pre-open','Midday','After close']}};
 const PH={pre:0,mid:1,close:2};
 let DB={},cur='US';
 try{DB=JSON.parse(document.getElementById('seed').textContent)}catch(e){DB={}}
@@ -97,31 +97,56 @@ function bars(vals,labels,o={}){
   s+=`<text x="2" y="${H+11}" font-size="9" fill="var(--mut)">${labels[0]}</text><text x="${W-2}" y="${H+11}" text-anchor="end" font-size="9" fill="var(--mut)">${labels[n-1]}</text></svg>`;
   return s}
 
+
+function bars2(a,b,labels,o={}){ // grouped 5-day bars (up/down, %above 50/200)
+  const n=a.length,W=300,H=110,pad=14,bw=W/n;
+  const vals=[...a,...b].filter(v=>v!=null),ref=o.ref??0;
+  const lo=Math.min(0,...vals.map(v=>v-ref)),hi=Math.max(0,...vals.map(v=>v-ref)),rng=(hi-lo)||1;
+  const y0=pad+(H-2*pad)*(hi/rng);
+  let s=`<svg viewBox="0 0 ${W} ${H+14}" role="img" aria-label="${esc(o.title)}">`;
+  s+=`<line x1="0" x2="${W}" y1="${y0}" y2="${y0}" stroke="var(--mut)" stroke-dasharray="3 3" stroke-width=".7"/>`;
+  [[a,'var(--up)'],[b,'var(--dn)']].forEach(([v,col],k)=>v.forEach((x,i)=>{if(x==null)return;
+    const g=x-ref,h=Math.abs(g)/rng*(H-2*pad),y=g>=0?y0-h:y0;
+    s+=`<rect x="${i*bw+1+k*(bw/2)}" y="${y}" width="${bw/2-2}" height="${Math.max(h,1)}" rx="1.5" fill="${col}" opacity="${i===n-1?1:.55}"><title>${labels[i]}: ${f(x,o.d??0)}</title></rect>`}));
+  s+=`<text x="2" y="${H+11}" font-size="9" fill="var(--mut)">${labels[0]}</text><text x="${W-2}" y="${H+11}" text-anchor="end" font-size="9" fill="var(--mut)">${labels[n-1]}</text></svg>`;
+  return s}
+
 function spark(v,w=120,h=34,col='var(--acc)'){
   const a=Math.min(...v),b=Math.max(...v),r=(b-a)||1;
   const p=v.map((y,i)=>`${(i/(v.length-1)*w).toFixed(1)},${(h-2-(y-a)/r*(h-4)).toFixed(1)}`).join(' ');
   return `<svg viewBox="0 0 ${w} ${h}" style="height:${h}px"><polyline points="${p}" fill="none" stroke="${col}" stroke-width="1.5"/></svg>`}
 
-function mini(s){
-  const W=300,H=130,n=s.c.length,hasC=!!s.o;
+function mini(s,r,m){
+  // Screenshot-style: 40 sessions, candles + EMA10/20 legend values,
+  // volume bars, price/date axes, SIP / EP-confirmed markers.
+  const W=340,H=215,PH=150,n=s.c.length,hasC=!!s.o;
   const hi=hasC?s.h:s.c,lo=hasC?s.l:s.c;
-  const all=[...hi,...lo,...s.e10,...s.e20],a=Math.min(...all),b=Math.max(...all),r=(b-a)||1;
-  const Y=v=>(H-4-(v-a)/r*(H-10)).toFixed(1),X=i=>((i+.5)/n*W).toFixed(1);
+  const all=[...hi,...lo,...s.e10,...s.e20].filter(v=>v!=null),a=Math.min(...all),b=Math.max(...all),rng=(b-a)||1;
+  const Y=v=>(18+(b-v)/rng*(PH-24)).toFixed(1),X=i=>((i+.5)/n*(W-44)).toFixed(1);
   const L=v=>v.map((y,i)=>`${X(i)},${Y(y)}`).join(' ');
-  let o=`<svg viewBox="0 0 ${W} ${H+12}">`;
-  if(s.t!=null&&s.t>=0)o+=`<rect x="${(s.t/n*W).toFixed(1)}" y="0" width="${(W/n).toFixed(1)}" height="${H}" fill="var(--acc)" opacity=".13"/>`;
-  o+=`<polyline points="${L(s.e20)}" fill="none" stroke="var(--warn)" stroke-width="1"/><polyline points="${L(s.e10)}" fill="none" stroke="var(--acc)" stroke-width="1"/>`;
-  if(hasC){const bw=Math.max(W/n*.62,1.5);
-    s.c.forEach((c,i)=>{const op=s.o[i],up=c>=op,col=up?'var(--up)':'var(--dn)',x=X(i);
-      const yo=+Y(op),yc=+Y(c);
-      o+=`<line x1="${x}" x2="${x}" y1="${Y(s.h[i])}" y2="${Y(s.l[i])}" stroke="${col}" stroke-width=".9"/><rect x="${(x-bw/2).toFixed(1)}" y="${Math.min(yo,yc).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(Math.abs(yo-yc),.8).toFixed(1)}" fill="${col}"><title>${s.c.length-1===i?'last':''} O ${op} H ${s.h[i]} L ${s.l[i]} C ${c}</title></rect>`})}
-  else o+=`<polyline points="${L(s.c)}" fill="none" stroke="var(--hi)" stroke-width="1.6"/>`;
-  return o+`<text x="2" y="${H+10}" font-size="9" fill="var(--mut)">${s.d0}</text><text x="${W-2}" y="${H+10}" font-size="9" text-anchor="end" fill="var(--mut)">${s.d1}</text></svg>`}
+  const cur=m?m.cur:'';
+  let o=`<div class="sm mut">EMA 10 ${cur}${f(s.e10[n-1],2)} · EMA 20 ${cur}${f(s.e20[n-1],2)} · Volume</div>`;
+  o+=`<svg viewBox="0 0 ${W} ${H}">`;
+  [b,(a+b)/2,a].forEach(v=>{o+=`<line x1="0" x2="${W-44}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width=".6"/><text x="${W-40}" y="${+Y(v)+3}" font-size="9" fill="var(--mut)">${f(v,v>=1000?0:0)}</text>`});
+  const marker=(t,label,col)=>{if(t==null||t<0||t>=n)return '';
+    return `<line x1="${X(t)}" x2="${X(t)}" y1="14" y2="${PH}" stroke="${col}" stroke-dasharray="3 3"/><rect x="${Math.max(0,X(t)-26)}" y="0" width="52" height="13" rx="6" fill="${col}"/><text x="${Math.max(26,X(t))}" y="10" font-size="8" text-anchor="middle" fill="#fff">${label}</text>`};
+  o+=marker(s.t,'SIP','var(--acc)')+marker(s.tc,'EP conf.','#8b7bb8');
+  o+=`<polyline points="${L(s.e20)}" fill="none" stroke="var(--warn)" stroke-width="1.2"/><polyline points="${L(s.e10)}" fill="none" stroke="var(--acc)" stroke-width="1.2"/>`;
+  if(hasC){const bw=Math.max((W-44)/n*.62,1.5);
+    s.c.forEach((c,i)=>{const op=s.o[i],col=c>=op?'var(--up)':'var(--dn)',x=X(i),yo=+Y(op),yc=+Y(c);
+      o+=`<line x1="${x}" x2="${x}" y1="${Y(s.h[i])}" y2="${Y(s.l[i])}" stroke="${col}" stroke-width=".9"/><rect x="${(x-bw/2).toFixed(1)}" y="${Math.min(yo,yc).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(Math.abs(yo-yc),.8).toFixed(1)}" fill="${col}"><title>O ${op} H ${s.h[i]} L ${s.l[i]} C ${c}</title></rect>`})}
+  if(s.v){const vmax=Math.max(...s.v,1),bw=Math.max((W-44)/n*.62,1.5);
+    s.v.forEach((v,i)=>{const h=v/vmax*38;o+=`<rect x="${(X(i)-bw/2).toFixed(1)}" y="${(PH+42-h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${s.c[i]>=(s.o?s.o[i]:s.c[i])?'var(--up)':'var(--dn)'}" opacity=".55"/>`});
+    o+=`<text x="${W-40}" y="${PH+14}" font-size="9" fill="var(--mut)">${f(vmax/1e6,1)}M</text><text x="${W-40}" y="${PH+42}" font-size="9" fill="var(--mut)">vol</text>`}
+  return o+`<text x="2" y="${H-4}" font-size="9" fill="var(--mut)">${s.d0}</text><text x="${W-46}" y="${H-4}" font-size="9" text-anchor="end" fill="var(--mut)">${s.d1}</text></svg>`}
+function chartPills(r,m){
+  if(!r.trig_date)return '';
+  const volx=r.volx!=null?` · ${f(r.volx,1)}× 20d avg`:'';
+  return `<div class="sm" style="margin:4px 0"><span class="tag">SIP ${esc(r.trig_date)}${r.confirmed?` → EP confirmed ${esc(r.confirmed)}`:''}</span>
+  <span class="tag">Gap ${r.gap>=0?'+':''}${f(r.gap)}% vs ${px(m,r.precat)} prior close</span>
+  <span class="tag">Trigger close ${px(m,r.trig_px)}</span>
+  <span class="tag">Volume ${r.trig_vol?f(r.trig_vol/1e6,2)+'M':''}${volx} · ${m.cur}${f((r.trig_dvol||0)/1e6,1)}M traded</span></div>`}
 
-const BR=[['nhnl','Net new 52w highs − lows',0,null],['up4','Stocks up ≥4% (rising vol)',0,null],['dn4','Stocks down ≥4% (rising vol)',0,null],
-['p50','% above 50DMA',0,50],['p200','% above 200DMA',0,50],['adv','Advance % (adv ÷ adv+dec)',0,50],
-['udv','Up-volume share %',0,50],['ew','Equal-weight gap, 5d (pts)',1,null]];
-let span=20;
 
 function render(){
   const m=DB[cur];const app=$('#app');
@@ -138,11 +163,10 @@ function render(){
   <div class="phases">${sc.labels.map((l,i)=>`<span class="${i===PH[m.phase]?'on':''}" title="${sc.t[i]} ${sc.tz}">${l}</span>`).join('')}</div></div>
   <div class="mut sm" style="margin-top:6px">Updated <b id="ago"></b> · ${esc(m.asof_local)} · schedule (Mon–Fri): ${sc.t.join(' · ')} ${sc.tz} · universe ${m.universe} liquid stocks</div></div>`;
 
-  // regime
+  // Market breadth: verdict + one bullet, then 5-day bar charts
   const R=m.regime;
-  h+=`<h2>Market regime</h2><div class="card"><div class="row"><span class="pill ${R.label}" style="font-size:15px">${R.label}</span><span class="mut">score ${R.score>0?'+':''}${R.score} of ±4</span></div>
-  <ul class="why">${R.why.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>
-  <div class="mut sm" style="margin-top:8px">Last ${R.history.length} sessions</div><div class="strip">${R.history.map(x=>`<i class="${x.label}" title="${x.d}: ${x.label} (${x.score})"></i>`).join('')}</div></div>`;
+  h+=`<h2>Market breadth</h2><div class="card"><div class="row"><span class="pill ${R.label}" style="font-size:15px">${R.label}</span><span class="mut sm">regime backdrop only</span></div>
+  <ul class="why"><li>${esc(m.breadth.bullet||'')}</li></ul></div>`;
 
   // pre-market extras
   const X=m.extras||{};
@@ -152,41 +176,52 @@ function render(){
     if(X.premarket&&X.premarket.length)h+=`<div class="card"><h3>Pre-market movers (watchlist + prior-day movers)</h3><table>${X.premarket.map(x=>`<tr><td><b>${esc(String(x.sym).replace('.NS',''))}</b> <span class="tag">${esc(x.tag||'')}</span></td><td class="n">${px(m,x.px)}</td><td class="n">${pc(x.pct,2)}</td></tr>`).join('')}</table></div>`;
     h+=`</div>`}
 
-  // breadth
-  h+=`<div class="row"><h2 style="margin-right:auto">Market breadth</h2><span class="tabs"><button data-s="5" aria-pressed="${span===5}">5 sessions</button><button data-s="20" aria-pressed="${span===20}">20 sessions</button></span></div><div class="grid">`;
-  BR.forEach(([k,t,d,ref])=>{const v=m.breadth.series[k].slice(-span),l=m.breadth.dates.slice(-span);
-    h+=`<div class="card"><h3>${t}</h3>${bars(v,l,{title:t,d,ref})}</div>`});
-  h+=`</div>`;
+  // breadth 5-day bar charts
+  const B=m.breadth,S5=k=>B.series[k].slice(-5),L5=B.dates.slice(-5);
+  h+=`<div class="grid" style="margin-top:10px">
+   <div class="card"><h3>Net new 52w highs − lows</h3>${bars(S5('nhnl'),L5,{title:'Net new highs lows'})}</div>
+   <div class="card"><h3>Stocks up/down ≥4%</h3>${bars2(S5('up4'),S5('dn4').map(v=>-v),L5,{title:'Up down 4pct'})}</div>
+   <div class="card"><h3>% above 50/200DMA</h3>${bars2(S5('p50'),S5('p200'),L5,{title:'Above DMA',ref:50})}</div>
+   <div class="card"><h3>Advance %</h3>${bars(S5('adv'),L5,{title:'Advance pct',ref:50,d:1})}</div>
+   <div class="card"><h3>Up-volume share %</h3>${bars(S5('udv'),L5,{title:'Up volume',ref:50,d:1})}</div>
+   <div class="card"><h3>Equal-weight gap, 5d (pts)</h3>${bars(S5('ew'),L5,{title:'EW gap',d:1})}</div></div>`;
 
   // indexes
   h+=`<h2>Indexes</h2><div class="grid">${m.indexes.map(i=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(i.name)}</h3><span class="sp"></span><b class="${i.trend}">${i.trend}</b></div>
    <div style="font-size:20px;color:var(--hi)">${f(i.last,2)}</div><div class="sm">today ${pc(i.d1)} · 5d ${pc(i.d5)}</div>${spark(i.spark,240,38,i.d5>=0?'var(--up)':'var(--dn)')}</div>`).join('')}</div>`;
 
-  // groups
-  h+=`<h2>Leading groups (5-day, equal-weight)</h2><div class="grid">${m.groups.map(g=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(g.group)}</h3><span class="sp"></span>${pc(g.r5)}</div>
-   <div class="mut sm">${g.adv}/${g.n} advancing today</div><div class="leaders">${g.leaders.map(l=>`<span><b>${esc(l.sym)}</b> ${pc(l.r5,0)} <span class="mut">ADR ${f(l.adr)}%</span></span>`).join('')}</div></div>`).join('')}</div>`;
+  // groups: collapsible, collapsed = name + 5d % only
+  h+=`<h2>Leading groups (5-day)</h2><div class="card">${m.groups.map(g=>`<details style="border-bottom:1px solid var(--line);padding:6px 0"><summary><b>${esc(g.group)}</b> <span style="float:right">${pc(g.r5)} <span class="mut sm">5d</span></span></summary>
+   <div class="mut sm" style="margin-top:6px">${g.adv}/${g.n} advancing today · drivers by contribution, ADR &gt; ${cur==='US'?5:2}%</div>
+   <div class="leaders">${g.leaders.length?g.leaders.map(l=>`<span><b>${esc(l.sym)}</b> ${pc(l.r5)} <span class="mut">contrib ${f(l.contribution,2)} · ADR ${f(l.adr)}%</span></span>`).join(''):'<span class="mut sm">No positive-contribution driver passes ADR filter</span>'}</div></details>`).join('')}</div>`;
 
-  // movers
-  h+=`<h2>Biggest movers today</h2><div class="g2">${[['Gainers',m.movers.up],['Decliners',m.movers.dn]].map(([t,a])=>`<div class="card"><h3>${t}</h3><table>${a.map(r=>`<tr><td><b>${esc(r.sym)}</b> <span class="mut sm">${esc(r.group)}</span></td><td class="n">${px(m,r.px)}</td><td class="n">${pc(r.d1)}</td></tr>`).join('')}</table></div>`).join('')}</div>`;
-
-  // SIP
-  const sipRow=r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td class="n">${pc(r.d1)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td class="n">${f(r.adr)}%</td><td class="n">${r.day===0?'<b>new</b>':`day ${r.day}/5`}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`;
+  // SIP: trigger + catalyst why it matters, factual stats only
+  const sipRow=r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td>
+   <td>${esc(r.trig_date)}<div class="mut sm">trigger ${px(m,r.trig_px)} · pre-catalyst ${px(m,r.precat)}</div></td>
+   <td class="n">+${f(r.gap)}%</td><td class="n">${f(r.base_ret_6m,0)}%</td><td class="n">${f(r.adr)}%</td>
+   <td class="n">${r.day===0?'<b>new</b>':`day ${r.day}/5`}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`;
   const sip=[...m.sip.new,...m.sip.active];
-  h+=`<h2>Stocks in Play (SIP)</h2><div class="card scroll">`+(sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Today</th><th class="n">Gap</th><th class="n">Vol ×20d</th><th class="n">ADR</th><th class="n">Stage</th><th>Grade</th><th style="min-width:240px">News around trigger</th></tr>${sip.map(sipRow).join('')}</table>
-  <div class="mut sm" style="margin-top:6px">Headline = best date-matched Google News result; it may not be the true cause, so verify. Trigger = gap ≥ ${cur==='US'?8:6}% on ≥3× volume after a quiet run-up. SIP until 5 sessions pass without a close below the trigger-day low.</div>`:`<span class="mut">No SIP qualifiers.</span>`)+`</div>`;
+  h+=`<h2>Stocks in Play (SIP) — ${esc(m.session)}</h2><div class="card scroll">`+(sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th>Trigger</th><th class="n">Gap</th><th class="n">6m base</th><th class="n">ADR</th><th class="n">Stage</th><th>Grade</th><th style="min-width:240px">Catalyst — why it matters</th></tr>${sip.map(sipRow).join('')}</table>
+  <div class="mut sm" style="margin-top:6px">${cur==='US'?'US SIP: gap ≥10%, price &gt;$5, dollar volume ≥$1M':'India SIP: move ≥5%, price &gt;₹50, no volume check'} · strict 6+ month down/sideways base · catalyst required · EP only after 5 good sessions.</div>`:`<span class="mut">No SIP qualifiers.</span>`)+`</div>`;
 
-  // EP
-  h+=`<h2>Confirmed EP — tracked until close below 20-day EMA</h2><div class="card scroll">`+(m.ep.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th class="n">EMA20</th><th class="n">vs EMA20</th><th>Grade</th><th>Status</th><th style="min-width:240px">News around trigger</th></tr>${m.ep.map(r=>`<tr style="${r.status==='broke'?'opacity:.55':''}"><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td class="n">${px(m,r.ema20)}</td><td class="n">${pc(r.ext)}</td><td>${esc(r.grade)}</td><td>${r.status==='broke'?`<span class="dn">broke EMA20 ${esc(r.broke)}</span>`:'<span class="up">holding</span>'}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:`<span class="mut">None tracked.</span>`)+`</div>`;
+  // Confirmed EP
+  const conf=m.ep.filter(r=>r.status==='confirmed');
+  h+=`<h2>Confirmed EP — tracked until close below 20-day EMA</h2><div class="card scroll">`+(conf.length?`<table><tr><th>Stock</th><th class="n">Price</th><th>Trigger</th><th>Confirmed</th><th class="n">Day</th><th class="n">EMA20</th><th class="n">vs EMA20</th><th>Grade</th><th style="min-width:240px">Catalyst — why it matters</th></tr>${conf.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td>${esc(r.trig_date)}<div class="mut sm">${px(m,r.trig_px)}</div></td><td>${esc(r.confirmed)}</td><td class="n">${r.day}</td><td class="n">${px(m,r.ema20)}</td><td class="n">${pc(r.ext)}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:`<span class="mut">None confirmed yet.</span>`)+`</div>`;
 
-  // watchlist
-  h+=`<h2>Watchlist</h2><div class="grid">${m.watch.map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}</div>
-   <div class="mut sm">${r.status==='mover'?'Big mover — no trigger yet':r.status==='sip'?(r.day===0?'SIP · new today':`SIP · day ${r.day} of 5`):'Confirmed EP'} · ${esc(r.group)}${r.trig_date?` · trigger ${esc(r.trig_date)} ${px(m,r.trig_px)}, pre-catalyst ${px(m,r.precat)}`:''} · ADR ${f(r.adr)}%</div>${r.news?`<div style="margin:4px 0">${cat(r)}</div>`:''}${mini(r.spark)}</div>`).join('')}</div>
-   <div class="mut sm">Daily candles (green up, red down) · blue = EMA10 · amber = EMA20 · shaded column = trigger day.</div>`;
+  // Archive: failures kept, +1/+5/+20 outcomes
+  const A=m.archive||{rows:[],scorecard:{},counts:{}};
+  const scTxt=hzn=>{const x=A.scorecard['out_'+hzn];return x&&x.n?`${x.above}/${x.n} above trigger`:'—'};
+  h+=`<h2>EP follow-through archive</h2><div class="card scroll"><div class="sm" style="margin-bottom:6px">+1 session: ${scTxt(1)} · +5: ${scTxt(5)} · +20: ${scTxt(20)} · failed ${A.counts.failed||0} · expired ${A.counts.expired||0} · broke 20EMA ${A.counts.broke||0}${A.screened_no_catalyst?` · screened out, no catalyst: ${A.screened_no_catalyst}`:''}</div>`+
+   (A.rows.length?`<table><tr><th>Stock</th><th>Trigger</th><th>Status</th><th class="n">Gap</th><th>Grade</th><th class="n">+1</th><th class="n">+5</th><th class="n">+20</th><th style="min-width:200px">Catalyst</th></tr>${A.rows.map(r=>`<tr><td><b>${esc(r.sym)}</b></td><td>${esc(r.trig_date)}</td><td>${esc(r.screen_reason||r.status)}</td><td class="n">+${f(r.gap)}%</td><td>${esc(r.grade)}</td><td class="n">${r.out_1==null?'—':pc(r.out_1)}</td><td class="n">${r.out_5==null?'—':pc(r.out_5)}</td><td class="n">${r.out_20==null?'—':pc(r.out_20)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut">No archive rows yet.</span>')+`</div>`;
+
+  // Watchlist charts (SIP + Confirmed EP; India 8 midcaps)
+  h+=`<h2>${cur==='IN'?'Watchlist — SIP / Confirmed EP / 8 midcaps':'Watchlist — SIP / Confirmed EP'}</h2><div class="grid">${m.watch.map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}</div>
+   <div class="mut sm">${r.status==='watchlist'?'Midcap watchlist':r.status==='sip'?(r.day===0?'SIP · new':'SIP · day '+r.day+'/5'):'Confirmed EP'} · ${esc(r.group)}${r.trig_date?` · trigger ${esc(r.trig_date)} ${px(m,r.trig_px)}, pre-catalyst ${px(m,r.precat)}`:''} · ADR ${f(r.adr)}%</div>
+   ${chartPills(r,m)}${r.news?`<div style="margin:4px 0">${cat(r)}</div>`:''}${mini(r.spark,r,m)}</div>`).join('')}</div>`;
 
   h+=`<h2>History</h2><div id="hist"><span class="mut sm">Loading…</span></div>`;
   app.innerHTML=h;
   loadHistory();
-  document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{span=+b.dataset.s;render()});
   tick();
 }
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 import argparse, datetime as dt, os
 from zoneinfo import ZoneInfo
-SLOTS = [("US", "America/New_York", "pre", "08:30"), ("US", "America/New_York", "mid", "12:30"),
+SLOTS = [("US", "America/New_York", "pre", "09:00"), ("US", "America/New_York", "mid", "12:30"),
          ("US", "America/New_York", "close", "16:45"),
-         ("IN", "Asia/Kolkata", "pre", "08:30"), ("IN", "Asia/Kolkata", "mid", "12:30"),
+         ("IN", "Asia/Kolkata", "pre", "09:20"), ("IN", "Asia/Kolkata", "mid", "12:30"),
          ("IN", "Asia/Kolkata", "close", "16:15")]
 WINDOW = 75
 ap = argparse.ArgumentParser(); ap.add_argument("--now"); a = ap.parse_args()

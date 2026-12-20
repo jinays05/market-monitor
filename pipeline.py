@@ -15,14 +15,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
 
 CFG = {
+    # Jinay rules: US SIP gap >=10%, price >$5, premarket $volume >=$1M.
+    # India SIP move/gap >=5%, price >Rs50, no volume check. Both: strict
+    # 6+ month down/sideways base + identifiable catalyst (see base_ok()).
     "US": dict(name="United States", tz="America/New_York", open=(9, 30), close=(16, 0), cur="$",
                idx={"^GSPC": "S&P 500", "^IXIC": "Nasdaq Composite", "^RUT": "Russell 2000", "^DJI": "Dow Jones"},
                fut={"ES=F": "S&P futures", "NQ=F": "Nasdaq futures", "RTY=F": "Russell futures"},
-               min_px=5.0, min_dv=5e6, gap=0.08, news=True),
+               min_px=5.0, min_dv=1e6, gap=0.10, news=True, adr_driver=5.0, vol_check=True),
     "IN": dict(name="India", tz="Asia/Kolkata", open=(9, 15), close=(15, 30), cur="₹",
                idx={"^NSEI": "Nifty 50", "^NSMIDCP": "Nifty Next 50", "^NSEBANK": "Bank Nifty"},
-               fut={}, min_px=30.0, min_dv=2e7, gap=0.06, news=False),
+               fut={}, min_px=50.0, min_dv=0.0, gap=0.05, news=True, adr_driver=2.0, vol_check=False),
 }
+# India fundamentals/price-volume watchlist (exempt from SIP/EP lifecycle).
+IN_WATCHLIST = ["AJANTPHARM", "IPCALAB", "MOTILALOFS", "FEDERALBNK",
+                "KALYANKJIL", "APARINDS", "LTTS", "NAVINFLUOR"]
 UA = {"User-Agent": "Mozilla/5.0 (market-dashboard)"}
 
 
@@ -53,6 +59,12 @@ def load_universe(mkt, demo):
             t = pd.read_csv(__import__("io").StringIO(r.text))
             u = pd.DataFrame({"symbol": t["Symbol"].astype(str) + ".NS", "name": t["Company Name"],
                               "group": t["Industry"]})
+        if mkt == "IN":  # watchlist names are tracked even if index lists change
+            have = set(u.symbol)
+            extra = [{"symbol": s + ".NS", "name": s, "group": "Watchlist"}
+                     for s in IN_WATCHLIST if s + ".NS" not in have]
+            if extra:
+                u = pd.concat([u, pd.DataFrame(extra)], ignore_index=True)
         os.makedirs(DATA, exist_ok=True)
         u.to_csv(cache, index=False)
         return u
@@ -63,7 +75,7 @@ def load_universe(mkt, demo):
         raise
 
 
-def load_prices(tickers, period="15mo"):
+def load_prices(tickers, period="2y"):  # 6m base + confirmed-EP lookback need >15mo
     import yfinance as yf
     out = {k: [] for k in ("Open", "High", "Low", "Close", "Volume")}
     for i in range(0, len(tickers), 200):
@@ -119,7 +131,8 @@ def demo_data(mkt, seed=7):
         vv = v0 * np.exp(rng.normal(0, 0.35, n))
         # inject EP events
         if j % 23 == 0:
-            d = n - int(rng.integers(1, 38)); r[d] = rng.uniform(0.09, 0.22); gaps[d] = r[d] * 0.8; vv[d] *= rng.uniform(4, 9)
+            d = n - int(rng.integers(1, 38)); r[d] = rng.uniform(0.12, 0.22); gaps[d] = r[d] * 0.8; vv[d] *= rng.uniform(4, 9)
+            r[max(0, d - 130):d] = rng.normal(-0.0004, 0.006, d - max(0, d - 130))  # flat/down 6m base
             r[d + 1:d + 40] += rng.normal(0.002, 0.004, len(r[d + 1:d + 40]))
         c = px0 * np.exp(np.cumsum(r))
         o = np.roll(c, 1) * (1 + gaps); o[0] = c[0]
@@ -170,8 +183,78 @@ def score_regime(trends, p50, nhnl, up4, dn4):
         if ratio >= 0.6: s += 1; why.append(f"4% movers skew up {int(up4)}/{int(dn4)} (+1)")
         elif ratio <= 0.4: s -= 1; why.append(f"4% movers skew down {int(up4)}/{int(dn4)} (-1)")
         else: why.append(f"4% movers balanced {int(up4)}/{int(dn4)} (0)")
-    label = "AGGRESSIVE" if s >= 3 else "SELECTIVE" if s >= 1 else "DEFENSIVE"
+    label = "PRESS" if s >= 3 else "SELECTIVE" if s >= 1 else "DEFEND"
     return label, s, why
+
+
+def base_stats(closes, pos):
+    """Strict 6+ month down/sideways base before trigger at pos.
+
+    Requires >=120 prior sessions, 126-session return <= +10% (down or
+    sideways, not an established uptrend) and the pre-catalyst close no
+    more than 15% above its 126-session median (not extended into the gap).
+    Returns dict or None when history is insufficient / base fails.
+    """
+    if pos < 126:
+        return None
+    prior = np.asarray(closes[pos - 126:pos], dtype=float)
+    prior = prior[np.isfinite(prior)]
+    if len(prior) < 120 or prior[0] <= 0:
+        return None
+    precat = float(closes[pos - 1])
+    ret6 = precat / float(prior[0]) - 1
+    med = float(np.median(prior))
+    stats = {"base_months": 6, "base_ret_6m": ret6 * 100,
+             "base_vs_median": (precat / med - 1) * 100 if med else None,
+             "base_high_6m": float(np.max(prior))}
+    if ret6 > 0.10 or (med and precat > 1.15 * med):
+        return None
+    return stats
+
+
+def behavior_internal(closes, opens, vols, pos, adr_pct):
+    """Extending/Holding/Fading — internal lifecycle input only, never
+    rendered as per-stock commentary. Extending: 3 meaningful up days
+    (close up >=0.5x ADR20) within 5 sessions after trigger. Fading: sold
+    off on trigger day and no price/volume pickup after 3 days. Holding:
+    did not lose trigger-day open, consolidating/absorbing supply."""
+    n = len(closes)
+    post = list(range(pos + 1, min(n, pos + 6)))
+    meaningful = sum(1 for i in post
+                     if closes[i - 1] > 0 and (closes[i] / closes[i - 1] - 1) * 100 >= 0.5 * (adr_pct or 0))
+    if meaningful >= 3:
+        return "Extending"
+    if n - 1 - pos >= 3 and closes[pos] < opens[pos]:
+        pickup_px = max(closes[pos + 1:pos + 4]) > closes[pos]
+        pickup_vol = vols[pos] > 0 and max(vols[pos + 1:pos + 4]) >= 0.5 * vols[pos]
+        if not pickup_px and not pickup_vol:
+            return "Fading"
+    if all(closes[i] >= opens[pos] for i in post) or not post:
+        return "Holding"
+    return "Pending"
+
+
+def confirmation_index(closes, opens, vols, e10, e20, pos, precat):
+    """First index where SIP earns Confirmed EP, or None.
+
+    Needs 5 good sessions within the first 10 after trigger. A good
+    session closes at/above the 20-day EMA (following the 10/20 MAs),
+    never below pre-catalyst, with supporting volume (>=80% of the
+    pre-trigger 20-session average volume; trigger-day volume itself is
+    abnormally large and is not the baseline).
+    Confirmation also requires resuming/consolidating constructively:
+    the 5th good close is at/above the 10-day EMA or above the trigger
+    close. Returns (index, good_count)."""
+    good = 0
+    base_vol = float(np.median(vols[max(0, pos - 20):pos])) if pos else 0
+    for i in range(pos + 1, min(len(closes), pos + 11)):
+        if closes[i] < precat:
+            return None, good
+        if closes[i] >= e20[i] and vols[i] >= 0.8 * base_vol:
+            good += 1
+            if good >= 5 and (closes[i] >= e10[i] or closes[i] >= closes[pos]):
+                return i, good
+    return None, good
 
 
 def clean(o):
@@ -213,8 +296,10 @@ def analyze(mkt, phase, u, px, demo, now_utc):
     Vadj = V.copy()
     if live: Vadj.iloc[-1] = Vadj.iloc[-1] / frac
     dv20 = (C * V).iloc[-21:-1].mean()
-    keep = [t for t in stock_cols if C[t].iloc[-1] >= cfg["min_px"] and dv20.get(t, 0) >= cfg["min_dv"]
-            and C[t].notna().sum() >= 60]
+    forced = {s + ".NS" for s in IN_WATCHLIST} if mkt == "IN" else set()
+    keep = [t for t in stock_cols if t in forced or
+            (C[t].iloc[-1] > cfg["min_px"] and dv20.get(t, 0) >= cfg["min_dv"]
+             and C[t].notna().sum() >= 60)]
     C, O, H, L, V, Vadj = (x[keep] for x in (C, O, H, L, V, Vadj))
     uni = u.set_index("symbol").loc[keep]
     N = len(keep)
@@ -249,6 +334,16 @@ def analyze(mkt, phase, u, px, demo, now_utc):
                   "dec": int(dec.iloc[-1]), "p50": float(p50.iloc[-1]), "p200": float(p200.iloc[-1]),
                   "up4": int(up4.iloc[-1]), "dn4": int(dn4.iloc[-1])},
     }
+    # One factual bullet reading the last-5-session breadth bars.
+    _nh = (nh - nl).iloc[-5:]
+    _ratio = (up4.iloc[-1] / dn4.iloc[-1]) if dn4.iloc[-1] else float("inf")
+    breadth["bullet"] = (
+        f"Last 5 sessions: net new highs {int(_nh.iloc[-1]):+d} "
+        f"({int((_nh > 0).sum())} of 5 positive), stocks up/down ≥4% "
+        f"{int(up4.iloc[-1])}/{int(dn4.iloc[-1])} ({_ratio:.1f}×), "
+        f"{float(p50.iloc[-1]):.1f}% above 50DMA, advance {float(advp.iloc[-1]):.1f}%, "
+        f"up-volume share {float(udv.iloc[-1]):.1f}%."
+    )
 
     # ---- indexes + regime
     ic = px["Close"][idx_syms]
@@ -276,91 +371,221 @@ def analyze(mkt, phase, u, px, demo, now_utc):
     adr = ((H / L - 1).rolling(20).mean() * 100).iloc[-1]
     r5 = ((C / C.shift(5) - 1) * 100).iloc[-1]
     d1 = (R * 100).iloc[-1]
-    tab = pd.DataFrame({"px": C.iloc[-1], "d1": d1, "r5": r5, "adr": adr, "group": uni["group"], "name": uni["name"]})
+    tab = pd.DataFrame({"px": C.iloc[-1], "d1": d1, "r5": r5, "adr": adr, "group": uni["group"],
+                        "name": uni["name"], "dv": dv20.reindex(C.columns)})
     tab["adv"] = tab.d1 > 0
 
+    # Groups ranked by 5-day %; drivers ranked by contribution to the
+    # group's 5-day move (dollar-volume weight as market-cap proxy x stock
+    # 5-day %), positive contribution only, ADR filter per market.
     groups = []
     for g, df in tab.groupby("group"):
         if len(df) < 5: continue
-        groups.append({"group": g, "r5": float(df.r5.clip(-50, 50).mean()), "n": len(df), "adv": int(df.adv.sum()),
-                       "leaders": [{"sym": i.replace(".NS", ""), "r5": r.r5, "adr": r.adr, "d1": r.d1}
-                                   for i, r in (df[df.adr >= 4].nlargest(4, "r5") if (df.adr >= 4).sum() >= 2
-                                                else df.nlargest(4, "r5")).iterrows()]})
-    groups = sorted(groups, key=lambda x: -x["r5"])[:8]
+        w = df.dv.fillna(0).clip(lower=0)
+        w = w / w.sum() if w.sum() > 0 else pd.Series(1 / len(df), index=df.index)
+        contrib = w * df.r5.clip(-50, 50)
+        drv = df[(df.adr > cfg["adr_driver"]) & (contrib > 0)].copy()
+        drv["contribution"] = contrib.loc[drv.index]
+        groups.append({"group": g, "r5": float(contrib.sum()), "n": len(df), "adv": int(df.adv.sum()),
+                       "leaders": [{"sym": i.replace(".NS", ""), "r5": r.r5, "adr": r.adr, "d1": r.d1,
+                                    "contribution": r.contribution, "dv": r.dv}
+                                   for i, r in drv.nlargest(4, "contribution").iterrows()]})
+    groups = sorted(groups, key=lambda x: -x["r5"])[:5]
 
-    # ---- SIP / EP engine
+    # ---- SIP / EP engine (Jinay rules)
+    # Trigger: gap >=10% US / >=5% India, price >$5 / >Rs50, US dollar
+    # volume >=$1M (premarket scan uses premarket $volume; daily bars use
+    # trigger-day $volume), India no volume check, strict 6m base, and an
+    # identifiable catalyst (enforced after attach_news below). Nothing is
+    # called EP on scan day: SIP first, Confirmed EP only after 5 good
+    # sessions, then tracked until first close below the 20-day EMA.
     prev = C.shift(1)
     gapv = O / prev - 1
+    movev = C / prev - 1
     volx = Vadj / Vadj.rolling(20).mean().shift(1)
-    runup = prev / C.shift(21) - 1
-    hold = (C - L) / (H - L).replace(0, np.nan)
-    trig = ((gapv >= cfg["gap"]) & (volx >= 3) & ((C * Vadj) >= cfg["min_dv"] * 2) & (runup >= -0.2) & (runup <= 0.3)
-            & (hold >= 0.4) & (C >= cfg["min_px"]))
+    dvol = C * Vadj
+    trig = ((gapv >= cfg["gap"]) & (C > cfg["min_px"]) & (O > cfg["min_px"]))
+    if mkt == "IN":  # India: >=5% move qualifies even if gap itself is smaller
+        trig = trig | ((movev >= cfg["gap"]) & (C > cfg["min_px"]))
+    if cfg["vol_check"]:
+        trig = trig & (dvol >= 1e6)
     E10, E20 = ema(C, 10), ema(C, 20)
-    LOOK = 60
+    LOOK = 180
     tv = trig.iloc[-LOOK:].values
-    base = len(C) - LOOK
-    sips, eps = [], []
+    base_i = len(C) - LOOK
+    candidates, archive_rows = [], []
+
+    def spark_for(sym, pos, conf_pos=None):
+        a = max(0, len(C) - 40)  # screenshot-style: last 40 sessions
+        return dict(o=O[sym].iloc[a:].round(2).tolist(), h=H[sym].iloc[a:].round(2).tolist(),
+                    l=L[sym].iloc[a:].round(2).tolist(), c=C[sym].iloc[a:].round(2).tolist(),
+                    v=V[sym].iloc[a:].round(0).tolist(),
+                    e10=E10[sym].iloc[a:].round(2).tolist(), e20=E20[sym].iloc[a:].round(2).tolist(),
+                    t=(pos - a) if pos is not None and pos >= a else None,
+                    tc=(conf_pos - a) if conf_pos is not None and conf_pos >= a else None,
+                    d0=dates[a].strftime("%Y-%m-%d"), d1=dates[-1].strftime("%Y-%m-%d"))
+
     for j, sym in enumerate(C.columns):
         col = np.where(tv[:, j])[0]
         if not len(col): continue
-        pos = base + int(col[-1])
+        # Most recent trigger per stock drives live state; earlier triggers
+        # in the window still enter the archive via this same evaluation
+        # when they are the latest one. (One live row per stock.)
+        pos = base_i + int(col[-1])
+        closes = C[sym].values.astype(float); opens = O[sym].values.astype(float)
+        lows = L[sym].values.astype(float); highs = H[sym].values.astype(float)
+        vols = Vadj[sym].values.astype(float)
+        precat = float(prev[sym].values[pos])
+        bs = base_stats(closes, pos)
+        if bs is None:
+            continue  # no strict 6+ month down/sideways base -> not SIP
         k = len(C) - 1 - pos
-        closes = C[sym].values; lows = L[sym].values
-        if np.any(closes[pos + 1:] < lows[pos]): continue          # failed: closed below trigger-day low
-        e20 = E20[sym].values
-        row = dict(sym=sym.replace(".NS", ""), yf=sym, name=uni.loc[sym, "name"], group=uni.loc[sym, "group"],
-                   px=closes[-1], d1=d1[sym], trig_date=dates[pos], trig_px=closes[pos], precat=prev[sym].values[pos],
-                   adr=adr[sym], gap=gapv[sym].values[pos] * 100, volx=volx[sym].values[pos], day=k)
-        # quality score 0-100
-        gcomp = min((row["gap"] / max(row["adr"], 1)) / 4, 1) * 30
-        vcomp = min(row["volx"] / 10, 1) * 25
-        rng_ = max(H[sym].values[pos] - lows[pos], 1e-9)
-        hq = np.mean([(closes[i] - lows[pos]) / rng_ for i in range(pos + 1, len(C))]) if k else hold[sym].values[pos]
-        hcomp = float(np.clip(hq, 0, 1.2)) / 1.2 * 25
-        ext = (closes[-1] / e20[-1] - 1) * 100
+        adr_trig = float(((H[sym] / L[sym] - 1).rolling(20).mean()).values[pos] * 100)
+        row = dict(sym=sym.replace(".NS", ""), yf=sym, name=uni.loc[sym, "name"],
+                   group=uni.loc[sym, "group"], px=float(closes[-1]), d1=float(d1[sym]),
+                   trig_date=dates[pos], trig_px=float(closes[pos]), trig_open=float(opens[pos]),
+                   precat=precat, adr=float(adr[sym]), gap=float(gapv[sym].values[pos] * 100),
+                   move=float(movev[sym].values[pos] * 100),
+                   volx=float(volx[sym].values[pos]) if np.isfinite(volx[sym].values[pos]) else None,
+                   trig_vol=float(vols[pos]), trig_dvol=float(closes[pos] * vols[pos]),
+                   day=int(k), **bs)
+        # Grade 0-100 (factual setup quality; no buy/sell meaning)
+        gcomp = min((row["gap"] / max(adr_trig, 1)) / 4, 1) * 30
+        vcomp = min((row["volx"] or 0) / 10, 1) * 25 if cfg["vol_check"] else 15
+        holdq = (closes[pos] - lows[pos]) / max(highs[pos] - lows[pos], 1e-9)
+        hcomp = float(np.clip(holdq, 0, 1)) * 25
+        ext = (closes[-1] / E20[sym].values[-1] - 1) * 100
         rcomp = float(np.clip(1 - max(ext - 15, 0) / 25, 0, 1)) * 20
         score = int(round(gcomp + vcomp + hcomp + rcomp))
         row["grade"] = ("A" if score >= 80 else "B" if score >= 65 else "C") + str(score)
-        row["ema20"] = e20[-1]; row["ext"] = ext
-        a = max(0, len(C) - 45)
-        row["spark"] = dict(o=O[sym].iloc[a:].round(2).tolist(), h=H[sym].iloc[a:].round(2).tolist(),
-                            l=L[sym].iloc[a:].round(2).tolist(),
-                            c=C[sym].iloc[a:].round(2).tolist(), e10=E10[sym].iloc[a:].round(2).tolist(),
-                            e20=E20[sym].iloc[a:].round(2).tolist(), t=pos - a,
-                            d0=dates[a].strftime("%Y-%m-%d"), d1=dates[-1].strftime("%Y-%m-%d"))
-        if k < 5:
-            row["status"] = "sip"; sips.append(row)
-        else:
-            brk = np.where(closes[pos + 5:] < e20[pos + 5:])[0]
-            row["confirmed"] = dates[pos + 5]
+        row["ema10"] = float(E10[sym].values[-1]); row["ema20"] = float(E20[sym].values[-1])
+        row["ext"] = float(ext)
+        row["_behavior"] = behavior_internal(closes, opens, vols, pos, adr_trig)
+        # Outcomes vs trigger close (+1/+5/+20), None until session exists
+        for horizon in (1, 5, 20):
+            row[f"out_{horizon}"] = (float((closes[pos + horizon] / closes[pos] - 1) * 100)
+                                     if pos + horizon < len(closes) else None)
+        conf_pos, good = confirmation_index(closes, opens, vols, E10[sym].values,
+                                            E20[sym].values, pos, precat)
+        row["good_sessions"] = int(good)
+        failed = bool(np.any(closes[pos + 1:] < precat)) if k else False
+        if failed:
+            fi = pos + 1 + int(np.argmax(closes[pos + 1:] < precat))
+            row["status"] = "failed"; row["failed_date"] = dates[fi]
+        elif conf_pos is not None:
+            row["confirmed"] = dates[conf_pos]
+            brk = np.where(closes[conf_pos + 1:] < E20[sym].values[conf_pos + 1:])[0]
             if len(brk):
-                bi = pos + 5 + int(brk[0])
-                if len(C) - 1 - bi < 5:
-                    row["status"] = "broke"; row["broke"] = dates[bi]; eps.append(row)
+                bi = conf_pos + 1 + int(brk[0])
+                row["status"] = "broke"; row["broke"] = dates[bi]
             else:
-                row["status"] = "confirmed"; eps.append(row)
+                row["status"] = "confirmed"
+        elif k >= 10:
+            row["status"] = "expired"  # unconfirmed SIP expires at day 10
+        else:
+            row["status"] = "sip"
+        row["spark"] = spark_for(sym, pos, conf_pos)
+        candidates.append(row)
 
-    attach_news(mkt, sips + eps, demo)
+    # Catalyst required: no identifiable headline in trigger window ->
+    # screened out (kept in archive with factual reason, never called SIP).
+    attach_news(mkt, candidates, demo)
+    sips, eps, screened = [], [], []
+    for r in candidates:
+        if not (r.get("news") and r["news"].get("title")):
+            r = dict(r); r["screen_reason"] = "No clear catalyst found"
+            screened.append(r); continue
+        archive_rows.append(r)
+        if r["status"] == "sip":
+            sips.append(r)
+        elif r["status"] in ("confirmed", "broke"):
+            eps.append(r)
+    archive_rows.extend(screened)
+
 
     new_sip = sorted([r for r in sips if r["day"] == 0], key=lambda r: -r["gap"])
     active_sip = sorted([r for r in sips if r["day"] > 0], key=lambda r: r["day"])
     eps = sorted(eps, key=lambda r: (r["status"] != "confirmed", -int(r["grade"][1:])))
 
-    # ---- watchlist (specials)
+    # ---- watchlist: live SIPs + Confirmed EPs; India adds the 8 midcaps
+    # (factual stats + chart only, exempt from SIP/EP lifecycle).
     seen, watch = set(), []
-    for r in new_sip + active_sip + [e for e in eps if e["status"] == "confirmed"][:6]:
+    for r in new_sip + active_sip + [e for e in eps if e["status"] == "confirmed"]:
         if r["sym"] not in seen: seen.add(r["sym"]); watch.append(r)
-    movers = tab[(tab.d1 >= 8) & (~tab.index.map(lambda s: s.replace(".NS", "")).isin(seen))].nlargest(3, "d1")
-    for sym, r in movers.iterrows():
-        a = max(0, len(C) - 45)
-        watch.append(dict(sym=sym.replace(".NS", ""), name=r["name"], group=r["group"], px=r.px, d1=r.d1, adr=r.adr,
-                          status="mover", day=None, trig_date=None, trig_px=None, precat=None,
-                          spark=dict(o=O[sym].iloc[a:].round(2).tolist(), h=H[sym].iloc[a:].round(2).tolist(),
-                                     l=L[sym].iloc[a:].round(2).tolist(),
-                                     c=C[sym].iloc[a:].round(2).tolist(), e10=E10[sym].iloc[a:].round(2).tolist(),
-                                     e20=E20[sym].iloc[a:].round(2).tolist(), t=None,
-                                     d0=dates[a].strftime("%Y-%m-%d"), d1=dates[-1].strftime("%Y-%m-%d"))))
+    if mkt == "IN":
+        for name in IN_WATCHLIST:
+            sym = name + ".NS"
+            if name in seen or sym not in C.columns:
+                continue
+            seen.add(name)
+            watch.append(dict(sym=name, yf=sym, name=uni.loc[sym, "name"] if sym in uni.index else name,
+                              group=uni.loc[sym, "group"] if sym in uni.index else "Watchlist",
+                              px=float(C[sym].iloc[-1]), d1=float(d1[sym]), r5=float(r5[sym]),
+                              adr=float(adr[sym]), status="watchlist", day=None,
+                              trig_date=None, trig_px=None, precat=None, news=None,
+                              ema10=float(E10[sym].iloc[-1]), ema20=float(E20[sym].iloc[-1]),
+                              ext=float((C[sym].iloc[-1] / E20[sym].iloc[-1] - 1) * 100),
+                              spark=spark_for(sym, None)))
+
+    # ---- archive scorecard (failures kept; +1/+5/+20 vs trigger close)
+    def _score(rows, horizon):
+        vals = [r[f"out_{horizon}"] for r in rows if r.get(f"out_{horizon}") is not None]
+        return {"n": len(vals), "above": sum(1 for v in vals if v > 0)}
+    archive_out = {
+        "rows": sorted(archive_rows, key=lambda r: str(r["trig_date"]), reverse=True)[:60],
+        "scorecard": {f"out_{h}": _score([r for r in archive_rows if not r.get("screen_reason")], h)
+                      for h in (1, 5, 20)},
+        "counts": {st: sum(1 for r in archive_rows
+                           if r["status"] == st and not r.get("screen_reason"))
+                   for st in ("sip", "confirmed", "broke", "failed", "expired")},
+        "screened_no_catalyst": len(screened),
+    }
+
+    # ---- US premarket SIP scan (9:00am ET): gap >=10% vs prior close,
+    # price >$5, premarket dollar volume >=$1M, strict base + catalyst.
+    if phase == "pre" and mkt == "US" and not demo:
+        try:
+            import yfinance as yf
+            pm_rows = []
+            for i in range(0, len(keep), 200):
+                chunk = keep[i:i + 200]
+                d = yf.download(chunk, period="1d", interval="5m", prepost=True,
+                                progress=False, auto_adjust=True, group_by="column", threads=True)
+                if d is None or not len(d):
+                    continue
+                closes_pm, vols_pm = d["Close"], d["Volume"]
+                for sym in chunk:
+                    if sym not in closes_pm.columns:
+                        continue
+                    series = closes_pm[sym].dropna()
+                    if not len(series):
+                        continue
+                    px_pm = float(series.iloc[-1]); prev_close = float(C[sym].iloc[-1])
+                    pm_vol = float(vols_pm[sym].fillna(0).sum())
+                    gap_pm = px_pm / prev_close - 1 if prev_close else 0
+                    if px_pm <= 5 or gap_pm < 0.10 or px_pm * pm_vol < 1e6:
+                        continue
+                    closes = C[sym].values.astype(float)
+                    bs = base_stats(np.append(closes, px_pm), len(closes))
+                    if bs is None:
+                        continue
+                    pm_rows.append(dict(
+                        sym=sym, yf=sym, name=uni.loc[sym, "name"], group=uni.loc[sym, "group"],
+                        px=px_pm, d1=gap_pm * 100, trig_date=now_l.date(), trig_px=px_pm,
+                        trig_open=px_pm, precat=prev_close, adr=float(adr[sym]),
+                        gap=gap_pm * 100, move=gap_pm * 100, volx=None,
+                        trig_vol=pm_vol, trig_dvol=px_pm * pm_vol, day=0,
+                        good_sessions=0, status="sip", provisional=True,
+                        ema10=float(E10[sym].iloc[-1]), ema20=float(E20[sym].iloc[-1]),
+                        ext=float((px_pm / E20[sym].iloc[-1] - 1) * 100),
+                        grade="B70", spark=spark_for(sym, None), **bs))
+            attach_news(mkt, pm_rows, demo)
+            pm_rows = [r for r in pm_rows if r.get("news") and r["news"].get("title")]
+            if pm_rows:
+                new_sip = sorted(pm_rows, key=lambda r: -r["gap"]) + new_sip
+                watch = pm_rows + [w for w in watch if w["sym"] not in {r["sym"] for r in pm_rows}]
+        except Exception as e:
+            warnings.append(f"premarket SIP scan unavailable: {e}")
 
     # ---- extras per phase
     extras = {}
@@ -379,6 +604,7 @@ def analyze(mkt, phase, u, px, demo, now_utc):
         session=last, live=live, universe=N, warnings=warnings,
         regime=regime, breadth=breadth, indexes=indexes, groups=groups,
         sip=dict(new=new_sip, active=active_sip), ep=eps, watch=watch, extras=extras,
+        archive=archive_out,
         movers=dict(
             up=[dict(sym=i.replace(".NS", ""), d1=r.d1, px=r.px, group=r.group) for i, r in tab.nlargest(8, "d1").iterrows()],
             dn=[dict(sym=i.replace(".NS", ""), d1=r.d1, px=r.px, group=r.group) for i, r in tab.nsmallest(8, "d1").iterrows()]),
@@ -443,11 +669,12 @@ def attach_news(mkt, rows, demo):
     try: cache = json.load(open(path))
     except Exception: cache = {}
     fetched = 0
+    rows = sorted(rows, key=lambda r: (r.get('day') if r.get('day') is not None else 999))
     for r in rows:
         key = f"{mkt}|{r['sym']}|{r['trig_date']:%Y-%m-%d}"
         if key in cache and (cache[key] or r["day"] >= 3):
             r["news"] = cache[key]; continue
-        if fetched >= 45: continue
+        if fetched >= 90: continue
         try:
             r["news"] = fetch_catalyst(mkt, r); fetched += 1; time.sleep(0.4)
             if r["news"] or r["day"] >= 3: cache[key] = r["news"]
@@ -503,6 +730,10 @@ def archive(res):
              for r in res["sip"]["new"] + res["sip"]["active"]],
         ep=[keep(r, ("sym", "name", "group", "px", "day", "confirmed", "grade", "status", "trig_date", "news", "ext"))
             for r in res["ep"]],
+        archive=[keep(r, ("sym", "name", "group", "status", "trig_date", "trig_px", "precat", "gap",
+                          "grade", "out_1", "out_5", "out_20", "news", "screen_reason"))
+                 for r in res.get("archive", {}).get("rows", [])],
+        scorecard=res.get("archive", {}).get("scorecard"),
         movers=res["movers"])
     with open(os.path.join(hdir, f"{d}_{res['market']}.json"), "w") as f:
         json.dump(clean(rec), f, separators=(",", ":"))

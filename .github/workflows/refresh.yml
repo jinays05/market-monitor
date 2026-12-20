@@ -1,15 +1,15 @@
 name: Refresh dashboard
 on:
   schedule:
-    # US 08:30 / 12:30 / 16:45 ET  (both DST offsets; scripts/gate.py lets only the right one through)
-    - cron: "30 12 * * 1-5"
-    - cron: "30 13 * * 1-5"
+    # US 09:00 / 12:30 / 16:45 ET  (both DST offsets; scripts/gate.py lets only the right one through)
+    - cron: "0 13 * * 1-5"
+    - cron: "0 14 * * 1-5"
     - cron: "30 16 * * 1-5"
     - cron: "30 17 * * 1-5"
     - cron: "45 20 * * 1-5"
     - cron: "45 21 * * 1-5"
-    # India 08:30 / 12:30 / 16:15 IST (UTC+5:30, no DST)
-    - cron: "0 3 * * 1-5"
+    # India 09:20 / 12:30 / 16:15 IST (UTC+5:30, no DST)
+    - cron: "50 3 * * 1-5"
     - cron: "0 7 * * 1-5"
     - cron: "45 10 * * 1-5"
   workflow_dispatch:

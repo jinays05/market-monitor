@@ -165,7 +165,7 @@ function chartPills(r,m){
 // TradingView: ticker links + popup chart (free Advanced Chart widget). India = NSE; US = bare ticker.
 const tvSym=(mk,s)=>{s=String(s).replace(/\.NS$/,'');return mk==='IN'?'NSE:'+s.replace(/[&-]/g,'_'):s.replace(/-/g,'.')};
 const tvUrl=(mk,s)=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tvSym(mk,s));
-const tk=(mk,s)=>`<a class="tk" href="${tvUrl(mk,s)}" target="_blank" rel="noopener" data-mk="${esc(mk)}" data-sym="${esc(s)}" title="Open chart">${esc(s)}</a>`;
+const tk=(mk,s)=>`<a class="tk" href="${tvUrl(mk,s)}" target="_blank" rel="noopener" data-mk="${esc(mk)}" data-sym="${esc(s)}" title="${mk==='US'?'Open chart':'Open on TradingView (new tab)'}">${esc(s)}</a>`;
 let TVLAST=null;
 function openChart(mk,s,from){
   TVLAST=from||null;$('#tvt').textContent=tvSym(mk,s);$('#tvo').href=tvUrl(mk,s);
@@ -311,7 +311,8 @@ $('#foot').innerHTML='Data: Yahoo Finance via yfinance (delayed, unofficial). Br
 document.addEventListener('click',e=>{
   if(e.target.id==='tvm'||e.target.closest('#tvc')){closeChart();return}
   const a=e.target.closest('a.tk');
-  if(a){if(e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return; // modified clicks open TradingView in a new tab
+  if(a){if(a.dataset.mk!=='US')return; // NSE data isn't available in TradingView's free embed: India links open tradingview.com in a new tab
+    if(e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return; // modified clicks open TradingView in a new tab
     e.preventDefault();openChart(a.dataset.mk,a.dataset.sym,a);return}
   const b=e.target.closest('.rm,.rs');if(!b)return;
   const sym=b.dataset.sym,m=DB[cur],row=[...m.watch,...m.ep].find(r=>r.sym===sym);if(!row)return;

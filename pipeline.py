@@ -341,19 +341,7 @@ def analyze(mkt, phase, u, px, demo, now_utc):
             else:
                 row["status"] = "confirmed"; eps.append(row)
 
-    # best-effort catalyst headlines (live only)
-    if cfg["news"] and not demo:
-        try:
-            import yfinance as yf
-            for r in sips[:12]:
-                try:
-                    nw = yf.Ticker(r["yf"]).news or []
-                    it = nw[0].get("content", nw[0]) if nw else {}
-                    r["headline"] = it.get("title")
-                except Exception:
-                    pass
-        except Exception:
-            pass
+    attach_news(mkt, sips + eps, demo)
 
     new_sip = sorted([r for r in sips if r["day"] == 0], key=lambda r: -r["gap"])
     active_sip = sorted([r for r in sips if r["day"] > 0], key=lambda r: r["day"])
@@ -396,6 +384,80 @@ def analyze(mkt, phase, u, px, demo, now_utc):
             dn=[dict(sym=i.replace(".NS", ""), d1=r.d1, px=r.px, group=r.group) for i, r in tab.nsmallest(8, "d1").iterrows()]),
     )
     return out
+
+
+# ----------------------------------------------------------------------------- catalyst news
+KW = ("earnings", "results", "revenue", "guidance", "raises", "outlook", "beats", "profit", "quarter", "q1", "q2",
+      "q3", "q4", "fda", "approval", "approves", "acquire", "acquisition", "merger", "contract", "order", "wins",
+      "upgrade", "upgraded", "partnership", "deal", "launch", "record", "surge", "soars", "jumps", "target")
+SUFFIX = (" Inc.", " Inc", " Corporation", " Corp.", " Corp", " Ltd.", " Ltd", " Limited", " Holdings", " Company",
+          " Co.", " plc", " PLC", " Class A", " Class B", " Class C", " Group", " N.V.", " S.A.")
+
+
+def short_name(n):
+    n = str(n)
+    for sfx in SUFFIX:
+        n = n.replace(sfx, "")
+    return n.strip(" ,.")
+
+
+def fetch_catalyst(mkt, r):
+    """Google News RSS search restricted to the trigger window. Returns dict or None."""
+    import requests, urllib.parse, xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+    td = pd.Timestamp(r["trig_date"])
+    a, b = (td - pd.Timedelta(days=1)).strftime("%Y-%m-%d"), (td + pd.Timedelta(days=2)).strftime("%Y-%m-%d")
+    nm = short_name(r["name"])
+    q = f'{nm} stock' if mkt == "US" else f'{nm} share price'
+    loc = "hl=en-US&gl=US&ceid=US:en" if mkt == "US" else "hl=en-IN&gl=IN&ceid=IN:en"
+    url = f"https://news.google.com/rss/search?q={urllib.parse.quote(q + f' after:{a} before:{b}')}&{loc}"
+    xml = requests.get(url, headers=UA, timeout=12).text
+    items = ET.fromstring(xml).findall(".//item")
+    best, best_sc = None, -1
+    first = nm.split()[0].lower()
+    for it in items[:15]:
+        title = (it.findtext("title") or "").strip()
+        if first not in title.lower() and r["sym"].lower() not in title.lower():
+            continue                                   # headline must mention the company
+        try: pub = parsedate_to_datetime(it.findtext("pubDate")).date()
+        except Exception: pub = None
+        sc = sum(k in title.lower() for k in KW) * 2
+        if pub is not None:
+            sc += 3 - min(abs((pd.Timestamp(pub) - td).days), 3)
+        if sc > best_sc:
+            src = it.findtext("source") or ""
+            best_sc, best = sc, dict(title=title, url=it.findtext("link"), source=src,
+                                     date=pub.strftime("%Y-%m-%d") if pub else None)
+    return best
+
+
+def attach_news(mkt, rows, demo):
+    """Adds r['news'] = {title,url,source,date} to SIP/EP rows. Cached in data/news_cache.json."""
+    if demo:
+        for r in rows:
+            r["news"] = dict(title=f"(demo) {short_name(r['name'])} reports results, raises outlook", url=None,
+                             source="Demo", date=r["trig_date"].strftime("%Y-%m-%d"))
+        return
+    import time
+    path = os.path.join(DATA, "news_cache.json")
+    try: cache = json.load(open(path))
+    except Exception: cache = {}
+    fetched = 0
+    for r in rows:
+        key = f"{mkt}|{r['sym']}|{r['trig_date']:%Y-%m-%d}"
+        if key in cache and (cache[key] or r["day"] >= 3):
+            r["news"] = cache[key]; continue
+        if fetched >= 45: continue
+        try:
+            r["news"] = fetch_catalyst(mkt, r); fetched += 1; time.sleep(0.4)
+            if r["news"] or r["day"] >= 3: cache[key] = r["news"]
+        except Exception as e:
+            print(f"[warn] news {r['sym']}: {e}", file=sys.stderr)
+    try:
+        keep = {k: v for k, v in cache.items() if k.split("|")[2] >= (pd.Timestamp.today() - pd.Timedelta(days=120)).strftime("%Y-%m-%d")}
+        json.dump(keep, open(path, "w"))
+    except Exception: pass
+
 
 
 def premarket(cfg, tab, sips, eps):

@@ -183,10 +183,35 @@ function render(){
    <div class="mut sm">${r.status==='mover'?'Big mover — no trigger yet':r.status==='sip'?(r.day===0?'SIP · new today':`SIP · day ${r.day} of 5`):'Confirmed EP'} · ${esc(r.group)}${r.trig_date?` · trigger ${esc(r.trig_date)} ${px(m,r.trig_px)}, pre-catalyst ${px(m,r.precat)}`:''} · ADR ${f(r.adr)}%</div>${r.news?`<div style="margin:4px 0">${cat(r)}</div>`:''}${mini(r.spark)}</div>`).join('')}</div>
    <div class="mut sm">Daily candles (green up, red down) · blue = EMA10 · amber = EMA20 · shaded column = trigger day.</div>`;
 
+  h+=`<h2>History</h2><div id="hist"><span class="mut sm">Loading…</span></div>`;
   app.innerHTML=h;
+  loadHistory();
   document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{span=+b.dataset.s;render()});
   tick();
 }
+
+// ---- history browser (reads data/history/*.json produced by after-close runs)
+let HIDX={},HSEL={};
+async function loadHistory(){
+  const box=$('#hist');if(!box)return;const m=cur;
+  try{if(!HIDX[m]){const r=await fetch(`data/history/index_${m}.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw 0;HIDX[m]=await r.json()}}
+  catch(e){box.innerHTML='<span class="mut sm">History appears after the first after-close run (and only when the site is served over http).</span>';return}
+  const idx=HIDX[m];if(!idx.length){box.innerHTML='<span class="mut sm">No archived sessions yet.</span>';return}
+  const sel=HSEL[m]||idx[0].d;
+  box.innerHTML=`<div class="row"><label class="mut sm">Session <select id="hsel">${idx.map(x=>`<option value="${x.d}" ${x.d===sel?'selected':''}>${x.d} · ${x.regime} · SIP ${x.sip} · EP ${x.ep}</option>`).join('')}</select></label></div><div id="hbody"></div>`;
+  $('#hsel').onchange=e=>{HSEL[m]=e.target.value;showDay(m,e.target.value)};
+  showDay(m,sel)}
+async function showDay(m,d){
+  const el=$('#hbody');el.innerHTML='<span class="mut sm">Loading…</span>';
+  try{const r=await fetch(`data/history/${d}_${m}.json`);const x=await r.json();
+    const mm={cur:x.cur};
+    el.innerHTML=`<div class="card" style="margin-top:8px"><div class="row"><span class="pill ${x.regime.label}">${x.regime.label}</span><span class="mut sm">score ${x.regime.score} · ${x.regime.why.map(esc).join(' · ')}</span></div>
+    <div class="sm" style="margin-top:6px">${x.indexes.map(i=>`<b>${esc(i.name)}</b> ${f(i.last,0)} ${pc(i.d1)} <span class="${i.trend}">${i.trend}</span>`).join(' &nbsp; ')}</div>
+    <div class="sm mut" style="margin-top:6px">Breadth: new hi/lo ${x.breadth.new_hi}/${x.breadth.new_lo} · ≥4% up/dn ${x.breadth.up4}/${x.breadth.dn4} · above 50DMA ${f(x.breadth.p50,0)}% · above 200DMA ${f(x.breadth.p200,0)}%</div>
+    <div class="sm" style="margin-top:6px"><b>Leading groups:</b> ${x.groups.map(g=>`${esc(g.group)} ${pc(g.r5)}`).join(' · ')}</div></div>
+    <div class="card scroll" style="margin-top:8px"><h3>SIP that day</h3>${x.sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Gap</th><th class="n">Vol×</th><th>Stage</th><th>Grade</th><th>News</th></tr>${x.sip.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td>${r.day===0?'new':'day '+r.day+'/5'}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>
+    <div class="card scroll" style="margin-top:8px"><h3>Confirmed EP tracked that day</h3>${x.ep.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th>Grade</th><th>Status</th><th>News</th></tr>${x.ep.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td>${esc(r.grade)}</td><td>${esc(r.status)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>`}
+  catch(e){el.innerHTML='<span class="err sm">Could not load that session.</span>'}}
 function tick(){const m=DB[cur];const e=$('#ago');if(!m||!e)return;
   const mins=Math.max(0,Math.round((Date.now()-Date.parse(m.asof_utc))/60000));
   e.textContent=mins<60?mins+' min ago':(mins/60).toFixed(1)+' h ago'}

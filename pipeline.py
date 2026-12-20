@@ -486,6 +486,36 @@ def premarket(cfg, tab, sips, eps):
     return fut, pm
 
 
+# ----------------------------------------------------------------------------- daily archive
+def archive(res):
+    """After-close runs only: save a compact record of the session to data/history/ (no chart series)."""
+    d = pd.Timestamp(res["session"]).strftime("%Y-%m-%d")
+    hdir = os.path.join(DATA, "history"); os.makedirs(hdir, exist_ok=True)
+    keep = lambda r, ks: {k: r.get(k) for k in ks}
+    rec = dict(
+        market=res["market"], name=res["name"], cur=res["cur"], session=d, asof_utc=res["asof_utc"],
+        regime=dict(label=res["regime"]["label"], score=res["regime"]["score"], why=res["regime"]["why"]),
+        breadth=res["breadth"]["today"],
+        indexes=[keep(i, ("name", "last", "d1", "d5", "trend")) for i in res["indexes"]],
+        groups=[dict(group=g["group"], r5=g["r5"], adv=g["adv"], n=g["n"], leaders=[l["sym"] for l in g["leaders"]])
+                for g in res["groups"]],
+        sip=[keep(r, ("sym", "name", "group", "px", "d1", "gap", "volx", "adr", "day", "grade", "trig_date", "news"))
+             for r in res["sip"]["new"] + res["sip"]["active"]],
+        ep=[keep(r, ("sym", "name", "group", "px", "day", "confirmed", "grade", "status", "trig_date", "news", "ext"))
+            for r in res["ep"]],
+        movers=res["movers"])
+    with open(os.path.join(hdir, f"{d}_{res['market']}.json"), "w") as f:
+        json.dump(clean(rec), f, separators=(",", ":"))
+    ip = os.path.join(hdir, f"index_{res['market']}.json")
+    try: idx = json.load(open(ip))
+    except Exception: idx = []
+    idx = [x for x in idx if x["d"] != d]
+    idx.append(dict(d=d, regime=rec["regime"]["label"], score=rec["regime"]["score"],
+                    sip=len(rec["sip"]), ep=len(rec["ep"])))
+    idx.sort(key=lambda x: x["d"], reverse=True)
+    json.dump(idx, open(ip, "w"), separators=(",", ":"))
+
+
 # ----------------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser()
@@ -506,6 +536,8 @@ def main():
             res = analyze(mkt, a.phase, u, px, a.demo, now)
             with open(os.path.join(DATA, f"{mkt}.json"), "w") as f:
                 json.dump(clean(res), f, separators=(",", ":"))
+            if a.phase == "close" and res["status"] == "final":
+                archive(res)
             print(f"[ok] {mkt} {a.phase}: universe={res['universe']} regime={res['regime']['label']} "
                   f"sip={len(res['sip']['new']) + len(res['sip']['active'])} ep={len(res['ep'])}")
         except Exception as e:

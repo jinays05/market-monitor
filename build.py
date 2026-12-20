@@ -10,6 +10,9 @@ for m in ("US", "IN"):
 os.makedirs(os.path.join(here, "docs", "data"), exist_ok=True)
 for m in seed:
     shutil.copy(os.path.join(here, "data", f"{m}.json"), os.path.join(here, "docs", "data", f"{m}.json"))
+hs, hd = os.path.join(here, "data", "history"), os.path.join(here, "docs", "data", "history")
+if os.path.isdir(hs):
+    shutil.copytree(hs, hd, dirs_exist_ok=True)
 html = open(os.path.join(here, "template.html"), encoding="utf-8").read()
 payload = json.dumps(seed, separators=(",", ":")).replace("</", "<\\/")
 open(os.path.join(here, "docs", "index.html"), "w", encoding="utf-8").write(html.replace("__SEED__", payload))

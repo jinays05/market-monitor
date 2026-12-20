@@ -38,6 +38,7 @@ td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .scroll{overflow-x:auto}
 .scroll th:first-child,.scroll td:first-child{position:sticky;left:0;z-index:1;background:var(--card);box-shadow:1px 0 0 var(--line)}
+.rm,.rs{padding:0 7px;line-height:1.5;border-radius:6px;font-size:12px;color:var(--mut)}.rm:hover{color:var(--dn);border-color:var(--dn)}.rs{margin:2px 4px 0 0}
 .leg{margin-top:4px}.leg span{margin-right:10px}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .strip{display:flex;gap:3px;flex-wrap:wrap;margin-top:8px}
@@ -156,8 +157,13 @@ function chartPills(r,m){
   <span class="tag">Volume ${r.trig_vol?f(r.trig_vol/1e6,2)+'M':''}${volx} · ${m.cur}${f((r.trig_dvol||0)/1e6,1)}M traded</span></div>`}
 
 
+// Removed stocks: per-browser (localStorage). Hidden until a NEW trigger (different trig_date) brings them back.
+let DIS={};try{DIS=JSON.parse(localStorage.getItem('dis')||'{}')||{}}catch(e){DIS={}}
+const saveDis=()=>{try{localStorage.setItem('dis',JSON.stringify(DIS))}catch(e){}};
+const isDis=(mk,r)=>(DIS[mk]||{})[r.sym]===(r.trig_date||'');
+const rmBtn=r=>`<button type="button" class="rm" data-sym="${esc(r.sym)}" title="Remove until a new trigger" aria-label="Remove ${esc(r.sym)} from tracker">✕</button>`;
 const WLIM=12,SHOWALL={};
-function watchCards(m,n){return m.watch.slice(0,n).map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}</div>
+function watchCards(m,list,n){return list.slice(0,n).map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}${rmBtn(r)}</div>
    <div class="mut sm">${r.status==='watchlist'?'Midcap watchlist':r.status==='sip'?(r.day===0?'SIP · new':'SIP · day '+r.day+'/10'):'Confirmed EP'} · ${esc(r.group)}${r.trig_date?` · trigger ${esc(r.trig_date)} ${px(m,r.trig_px)}, pre-catalyst ${px(m,r.precat)}`:''} · ADR ${f(r.adr)}%</div>
    ${chartPills(r,m)}${r.news?`<div style="margin:4px 0">${cat(r)}</div>`:''}${mini(r.spark,r,m)}</div>`).join('')}
 
@@ -218,8 +224,8 @@ function render(){
   <div class="mut sm" style="margin-top:6px">${cur==='US'?'US SIP: gap ≥10%, price &gt;$5, dollar volume ≥$1M':'India SIP: move ≥5%, price &gt;₹50, no volume check'} · strict 6+ month down/sideways base · catalyst required · EP only after 5 good sessions.</div>`:`<span class="mut">No SIP qualifiers.</span>`)+`</div>`;
 
   // Confirmed EP
-  const conf=m.ep.filter(r=>r.status==='confirmed');
-  h+=`<h2>Confirmed EP — tracked until close below 20-day EMA</h2><div class="card scroll">`+(conf.length?`<table><tr><th>Stock</th><th class="n">Price</th><th>Trigger</th><th>Confirmed</th><th class="n">Day</th><th class="n">EMA20</th><th class="n">vs EMA20</th><th>Grade</th><th style="min-width:240px">Catalyst — why it matters</th></tr>${conf.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td>${esc(r.trig_date)}<div class="mut sm">${px(m,r.trig_px)}</div></td><td>${esc(r.confirmed)}</td><td class="n">${r.day}</td><td class="n">${px(m,r.ema20)}</td><td class="n">${pc(r.ext)}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:`<span class="mut">None confirmed yet.</span>`)+`</div>`;
+  const conf=m.ep.filter(r=>r.status==='confirmed'&&!isDis(cur,r));
+  h+=`<h2>Confirmed EP — tracked until close below 20-day EMA</h2><div class="card scroll">`+(conf.length?`<table><tr><th>Stock</th><th class="n">Price</th><th>Trigger</th><th>Confirmed</th><th class="n">Day</th><th class="n">EMA20</th><th class="n">vs EMA20</th><th>Grade</th><th style="min-width:240px">Catalyst — why it matters</th><th></th></tr>${conf.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td>${esc(r.trig_date)}<div class="mut sm">${px(m,r.trig_px)}</div></td><td>${esc(r.confirmed)}</td><td class="n">${r.day}</td><td class="n">${px(m,r.ema20)}</td><td class="n">${pc(r.ext)}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td><td>${rmBtn(r)}</td></tr>`).join('')}</table>`:`<span class="mut">None confirmed yet.</span>`)+`</div>`;
 
   // Archive: failures kept, +1/+5/+20 outcomes
   const A=m.archive||{rows:[],scorecard:{},counts:{}};
@@ -227,14 +233,16 @@ function render(){
   h+=`<h2>EP follow-through archive</h2><div class="card scroll"><div class="sm" style="margin-bottom:6px">+1 session: ${scTxt(1)} · +5: ${scTxt(5)} · +20: ${scTxt(20)} · failed ${A.counts.failed||0} · expired ${A.counts.expired||0} · broke 20EMA ${A.counts.broke||0}${A.screened_no_catalyst?` · screened out, no catalyst: ${A.screened_no_catalyst}`:''}</div>`+
    (A.rows.length?`<table><tr><th>Stock</th><th>Trigger</th><th>Status</th><th class="n">Gap</th><th>Grade</th><th class="n">+1</th><th class="n">+5</th><th class="n">+20</th><th style="min-width:200px">Catalyst</th></tr>${A.rows.map(r=>`<tr><td><b>${esc(r.sym)}</b></td><td>${esc(r.trig_date)}</td><td>${esc(r.screen_reason||r.status)}</td><td class="n">+${f(r.gap)}%</td><td>${esc(r.grade)}</td><td class="n">${r.out_1==null?'—':pc(r.out_1)}</td><td class="n">${r.out_5==null?'—':pc(r.out_5)}</td><td class="n">${r.out_20==null?'—':pc(r.out_20)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut">No archive rows yet.</span>')+`</div>`;
 
-  // Watchlist charts (SIP + Confirmed EP + midcaps); first 12 rendered, rest on demand
-  const nMid=m.watch.filter(r=>r.status==='watchlist').length;
-  h+=`<h2>${nMid?`Watchlist — SIP / Confirmed EP / ${nMid} midcaps`:'Watchlist — SIP / Confirmed EP'}</h2><div class="grid" id="wgrid">${watchCards(m,SHOWALL[cur]?m.watch.length:WLIM)}</div>`;
-  if(!SHOWALL[cur]&&m.watch.length>WLIM)h+=`<p><button type="button" id="wmore">Show all ${m.watch.length} charts</button></p>`;
+  // Watchlist charts (SIP + Confirmed EP + midcaps); first 12 rendered, rest on demand; removed stocks hidden
+  const vis=m.watch.filter(r=>!isDis(cur,r)),nMid=vis.filter(r=>r.status==='watchlist').length;
+  h+=`<h2>${nMid?`Watchlist — SIP / Confirmed EP / ${nMid} midcaps`:'Watchlist — SIP / Confirmed EP'}</h2><div class="grid" id="wgrid">${watchCards(m,vis,SHOWALL[cur]?vis.length:WLIM)}</div>`;
+  if(!SHOWALL[cur]&&vis.length>WLIM)h+=`<p><button type="button" id="wmore">Show all ${vis.length} charts</button></p>`;
+  const gone=[...new Map([...m.watch,...m.ep.filter(r=>r.status==='confirmed')].filter(r=>isDis(cur,r)).map(r=>[r.sym,r])).values()];
+  if(gone.length)h+=`<p class="mut sm">Removed (back automatically on a new trigger): ${gone.map(r=>`<button type="button" class="rs" data-sym="${esc(r.sym)}" title="Restore ${esc(r.sym)}">${esc(r.sym)} ↺</button>`).join('')}</p>`;
 
   h+=`<h2>History</h2><div id="hist"><span class="mut sm">Loading…</span></div>`;
   app.innerHTML=h;
-  const wm=$('#wmore');if(wm)wm.onclick=()=>{SHOWALL[cur]=true;$('#wgrid').innerHTML=watchCards(m,m.watch.length);wm.parentNode.remove()};
+  const wm=$('#wmore');if(wm)wm.onclick=()=>{SHOWALL[cur]=true;$('#wgrid').innerHTML=watchCards(m,vis,vis.length);wm.parentNode.remove()};
   loadHistory();
   tick();
 }
@@ -283,6 +291,11 @@ $('#theme').onclick=()=>{THEME=THEME==='light'?'dark':'light';try{localStorage.s
 applyTheme();
 if(!DB[cur])cur=Object.keys(DB)[0];
 $('#foot').innerHTML='Data: Yahoo Finance via yfinance (delayed, unofficial). Breadth is computed on the universe shown above, so counts differ from Stockbee/Stage2Stocks. Not investment advice.';
+document.addEventListener('click',e=>{const b=e.target.closest('.rm,.rs');if(!b)return;
+  const sym=b.dataset.sym,m=DB[cur],row=[...m.watch,...m.ep].find(r=>r.sym===sym);if(!row)return;
+  DIS[cur]=DIS[cur]||{};
+  if(b.classList.contains('rm'))DIS[cur][sym]=row.trig_date||'';else delete DIS[cur][sym];
+  saveDis();const y=window.scrollY;render();window.scrollTo(0,y)});
 render();
 </script>
 </body>

@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+"""Market dashboard pipeline: prices -> breadth, regime, groups, SIP/EP -> data/<MKT>.json
+
+Usage:
+  python pipeline.py --market US --phase close        # live data via yfinance
+  python pipeline.py --market IN --phase mid
+  python pipeline.py --market US --phase pre --demo   # synthetic data (offline testing)
+"""
+import argparse, json, math, os, sys, datetime as dt
+from zoneinfo import ZoneInfo
+import numpy as np
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, "data")
+
+CFG = {
+    "US": dict(name="United States", tz="America/New_York", open=(9, 30), close=(16, 0), cur="$",
+               idx={"^GSPC": "S&P 500", "^IXIC": "Nasdaq Composite", "^RUT": "Russell 2000", "^DJI": "Dow Jones"},
+               fut={"ES=F": "S&P futures", "NQ=F": "Nasdaq futures", "RTY=F": "Russell futures"},
+               min_px=5.0, min_dv=5e6, gap=0.08, news=True),
+    "IN": dict(name="India", tz="Asia/Kolkata", open=(9, 15), close=(15, 30), cur="₹",
+               idx={"^NSEI": "Nifty 50", "^NSMIDCP": "Nifty Next 50", "^NSEBANK": "Bank Nifty"},
+               fut={}, min_px=30.0, min_dv=2e7, gap=0.06, news=False),
+}
+UA = {"User-Agent": "Mozilla/5.0 (market-dashboard)"}
+
+
+# ----------------------------------------------------------------------------- universe
+def load_universe(mkt, demo):
+    """Returns DataFrame[symbol, name, group] (symbol is the Yahoo ticker)."""
+    cache = os.path.join(DATA, f"universe_{mkt}.csv")
+    if demo:
+        return None
+    try:
+        import requests
+        if mkt == "US":
+            parts = []
+            for url in ("https://en.wikipedia.org/wiki/List_of_S%26P_500_companies",
+                        "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies",
+                        "https://en.wikipedia.org/wiki/List_of_S%26P_600_companies"):
+                html = requests.get(url, headers=UA, timeout=30).text
+                t = pd.read_html(__import__("io").StringIO(html))[0]
+                sym = "Symbol" if "Symbol" in t else "Ticker symbol"
+                nm = "Security" if "Security" in t else "Company"
+                sub = "GICS Sub-Industry"
+                parts.append(pd.DataFrame({"symbol": t[sym].astype(str).str.replace(".", "-", regex=False),
+                                           "name": t[nm], "group": t[sub]}))
+            u = pd.concat(parts).drop_duplicates("symbol")
+        else:
+            r = requests.get("https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv",
+                             headers=UA, timeout=30)
+            t = pd.read_csv(__import__("io").StringIO(r.text))
+            u = pd.DataFrame({"symbol": t["Symbol"].astype(str) + ".NS", "name": t["Company Name"],
+                              "group": t["Industry"]})
+        os.makedirs(DATA, exist_ok=True)
+        u.to_csv(cache, index=False)
+        return u
+    except Exception as e:
+        print(f"[warn] universe fetch failed ({e}); using cache", file=sys.stderr)
+        if os.path.exists(cache):
+            return pd.read_csv(cache)
+        raise
+
+
+def load_prices(tickers, period="15mo"):
+    import yfinance as yf
+    out = {k: [] for k in ("Open", "High", "Low", "Close", "Volume")}
+    for i in range(0, len(tickers), 200):
+        chunk = tickers[i:i + 200]
+        d = None
+        for _ in range(2):
+            try:
+                d = yf.download(chunk + ([] if len(chunk) > 1 else ["SPY"]), period=period, interval="1d",
+                                auto_adjust=True, group_by="column", threads=True, progress=False)
+                if d is not None and len(d):
+                    break
+            except Exception as e:
+                print(f"[warn] download retry: {e}", file=sys.stderr)
+        if d is None or not len(d):
+            continue
+        for k in out:
+            out[k].append(d[k])
+    res = {k: pd.concat(v, axis=1) for k, v in out.items() if v}
+    for k in res:
+        res[k] = res[k].loc[:, ~res[k].columns.duplicated()]
+        res[k].index = pd.to_datetime(res[k].index).tz_localize(None).normalize()
+    return res
+
+
+# ----------------------------------------------------------------------------- demo data
+def demo_data(mkt, seed=7):
+    rng = np.random.default_rng(seed + (0 if mkt == "US" else 1))
+    end = pd.Timestamp.today().normalize()
+    while end.weekday() > 4:
+        end -= pd.Timedelta(days=1)
+    dates = pd.bdate_range(end=end, periods=320)
+    n = len(dates)
+    groups = ["Semiconductors", "Software", "Computer Hardware", "Biotech", "Banks", "Insurance", "Oil & Gas E&P",
+              "Utilities", "Aerospace & Defense", "Retail", "Restaurants", "Machinery", "Solar", "Medical Devices",
+              "Steel", "Airlines", "REITs", "Media", "Auto Parts", "Chemicals"]
+    N = 420
+    mk = rng.normal(0.0006, 0.009, n)
+    gf = rng.normal(0, 0.006, (n, len(groups)))
+    gf[-6:, 2] += 0.012  # hot group recently
+    gf[-6:, 8] += 0.008
+    tick, gmap, names = [], {}, {}
+    sfx = "" if mkt == "US" else ".NS"
+    C = np.zeros((n, N)); O = np.zeros_like(C); H = np.zeros_like(C); L = np.zeros_like(C); V = np.zeros_like(C)
+    for j in range(N):
+        g = j % len(groups)
+        s = "".join(rng.choice(list("ABCDEFGHIJKLMNOPRSTUVW"), 3)) + f"{j:03d}" + sfx
+        tick.append(s); gmap[s] = groups[g]; names[s] = f"{groups[g]} Co {j}"
+        vol = rng.uniform(0.012, 0.035)
+        r = 0.9 * mk + gf[:, g] + rng.normal(0, vol, n)
+        gaps = rng.normal(0, 0.004, n)
+        px0 = rng.uniform(15, 400) if mkt == "US" else rng.uniform(150, 4000)
+        v0 = rng.uniform(4e5, 8e6)
+        vv = v0 * np.exp(rng.normal(0, 0.35, n))
+        # inject EP events
+        if j % 23 == 0:
+            d = n - int(rng.integers(1, 38)); r[d] = rng.uniform(0.09, 0.22); gaps[d] = r[d] * 0.8; vv[d] *= rng.uniform(4, 9)
+            r[d + 1:d + 40] += rng.normal(0.002, 0.004, len(r[d + 1:d + 40]))
+        c = px0 * np.exp(np.cumsum(r))
+        o = np.roll(c, 1) * (1 + gaps); o[0] = c[0]
+        hi = np.maximum(c, o) * (1 + np.abs(rng.normal(0, vol / 2, n)))
+        lo = np.minimum(c, o) * (1 - np.abs(rng.normal(0, vol / 2, n)))
+        C[:, j], O[:, j], H[:, j], L[:, j], V[:, j] = c, o, hi, lo, vv
+    mk_ = lambda a: pd.DataFrame(a, index=dates, columns=tick)
+    px = {"Close": mk_(C), "Open": mk_(O), "High": mk_(H), "Low": mk_(L), "Volume": mk_(V)}
+    for i, (sym, lab) in enumerate(CFG[mkt]["idx"].items()):
+        lvl = (7000 if mkt == "US" else 25000) * np.exp(np.cumsum(mk * (1 + 0.1 * i) + rng.normal(0, 0.002, n)))
+        for k in px:
+            px[k][sym] = lvl * (1 if k != "Volume" else 0 + 1)
+    u = pd.DataFrame({"symbol": tick, "name": [names[t] for t in tick], "group": [gmap[t] for t in tick]})
+    return u, px
+
+
+# ----------------------------------------------------------------------------- math helpers
+def ema(df, n):
+    return df.ewm(span=n, adjust=False).mean()
+
+
+def trend_series(c):
+    e20, s50 = ema(c, 20), c.rolling(50).mean()
+    t = pd.Series("Choppy", index=c.index)
+    t[(c > e20) & (e20 > s50)] = "Up"
+    t[(c < e20) & (e20 < s50)] = "Down"
+    return t
+
+
+def score_regime(trends, p50, nhnl, up4, dn4):
+    s, why = 0, []
+    main = trends[:2]
+    if all(t == "Up" for t in main):
+        s += 1; why.append("Both main indexes in an Up trend (+1)")
+    elif any(t == "Down" for t in main):
+        s -= 1; why.append("At least one main index in a Down trend (-1)")
+    else:
+        why.append("Index trends mixed (0)")
+    if p50 is not None:
+        if p50 >= 55: s += 1; why.append(f"{p50:.0f}% of stocks above 50DMA (+1)")
+        elif p50 <= 40: s -= 1; why.append(f"Only {p50:.0f}% above 50DMA (-1)")
+        else: why.append(f"{p50:.0f}% above 50DMA (0)")
+    if nhnl > 0: s += 1; why.append(f"Net new 52w highs-lows +{int(nhnl)} (+1)")
+    elif nhnl < 0: s -= 1; why.append(f"Net new 52w highs-lows {int(nhnl)} (-1)")
+    tot = up4 + dn4
+    if tot:
+        ratio = up4 / tot
+        if ratio >= 0.6: s += 1; why.append(f"4% movers skew up {int(up4)}/{int(dn4)} (+1)")
+        elif ratio <= 0.4: s -= 1; why.append(f"4% movers skew down {int(up4)}/{int(dn4)} (-1)")
+        else: why.append(f"4% movers balanced {int(up4)}/{int(dn4)} (0)")
+    label = "AGGRESSIVE" if s >= 3 else "SELECTIVE" if s >= 1 else "DEFENSIVE"
+    return label, s, why
+
+
+def clean(o):
+    if isinstance(o, dict): return {k: clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)): return [clean(v) for v in o]
+    if isinstance(o, (np.floating, float)):
+        return None if (math.isnan(o) or math.isinf(o)) else round(float(o), 4)
+    if isinstance(o, (np.integer,)): return int(o)
+    if isinstance(o, (np.bool_,)): return bool(o)
+    if isinstance(o, (pd.Timestamp, dt.date)): return o.strftime("%Y-%m-%d")
+    return o
+
+
+# ----------------------------------------------------------------------------- analysis
+def analyze(mkt, phase, u, px, demo, now_utc):
+    cfg = CFG[mkt]
+    tz = ZoneInfo(cfg["tz"])
+    now_l = now_utc.astimezone(tz)
+    idx_syms = [s for s in cfg["idx"] if s in px["Close"].columns]
+    warnings = []
+
+    # drop partial trailing rows that are all-NaN
+    for k in px: px[k] = px[k].dropna(how="all")
+    dates = px["Close"].index
+    last = dates[-1]
+    o, c_ = cfg["open"], cfg["close"]
+    mins = (now_l.hour * 60 + now_l.minute) - (o[0] * 60 + o[1])
+    span = (c_[0] * 60 + c_[1]) - (o[0] * 60 + o[1])
+    live = (not demo) and last.date() == now_l.date() and mins < span + 5 and mins >= 0 and phase != "close"
+    frac = float(np.clip(mins / span, 0.15, 1.0)) if live else 1.0
+
+    # pre-market: today's bar must not exist yet
+    if phase == "pre" and not demo and last.date() == now_l.date():
+        for k in px: px[k] = px[k].iloc[:-1]
+        dates = px["Close"].index; last = dates[-1]; live = False
+
+    stock_cols = [t for t in u.symbol if t in px["Close"].columns]
+    C, O, H, L, V = (px[k][stock_cols] for k in ("Close", "Open", "High", "Low", "Volume"))
+    Vadj = V.copy()
+    if live: Vadj.iloc[-1] = Vadj.iloc[-1] / frac
+    dv20 = (C * V).iloc[-21:-1].mean()
+    keep = [t for t in stock_cols if C[t].iloc[-1] >= cfg["min_px"] and dv20.get(t, 0) >= cfg["min_dv"]
+            and C[t].notna().sum() >= 60]
+    C, O, H, L, V, Vadj = (x[keep] for x in (C, O, H, L, V, Vadj))
+    uni = u.set_index("symbol").loc[keep]
+    N = len(keep)
+
+    # ---- breadth series
+    R = C / C.shift(1) - 1
+    hi52 = C.rolling(252, min_periods=200).max(); lo52 = C.rolling(252, min_periods=200).min()
+    nh = ((C >= hi52) & hi52.notna()).sum(axis=1); nl = ((C <= lo52) & lo52.notna()).sum(axis=1)
+    volok = (Vadj >= 100000) & (Vadj > Vadj.shift(1))
+    up4 = ((R >= 0.04) & volok).sum(axis=1); dn4 = ((R <= -0.04) & volok).sum(axis=1)
+    m50, m200 = C.rolling(50).mean(), C.rolling(200).mean()
+    p50 = (C > m50).sum(axis=1) / m50.notna().sum(axis=1).replace(0, np.nan) * 100
+    p200 = (C > m200).sum(axis=1) / m200.notna().sum(axis=1).replace(0, np.nan) * 100
+    adv, dec = (R > 0).sum(axis=1), (R < 0).sum(axis=1)
+    advp = adv / (adv + dec).replace(0, np.nan) * 100
+    upv, dnv = V.where(R > 0).sum(axis=1), V.where(R < 0).sum(axis=1)
+    udv = upv / (upv + dnv).replace(0, np.nan) * 100
+    bench = px["Close"][idx_syms[0]]
+    ew5 = (C / C.shift(5) - 1).median(axis=1) * 100
+    gap5 = ew5 - (bench / bench.shift(5) - 1).reindex(ew5.index) * 100
+
+    NS = 20
+    sl = slice(-NS, None)
+    breadth = {
+        "dates": [d.strftime("%m-%d") for d in dates[sl]],
+        "series": {
+            "nhnl": (nh - nl)[sl].tolist(), "up4": up4[sl].tolist(), "dn4": (-dn4)[sl].tolist(),
+            "p50": p50[sl].round(1).tolist(), "p200": p200[sl].round(1).tolist(),
+            "adv": advp[sl].round(1).tolist(), "udv": udv[sl].round(1).tolist(), "ew": gap5[sl].round(2).tolist(),
+        },
+        "today": {"new_hi": int(nh.iloc[-1]), "new_lo": int(nl.iloc[-1]), "adv": int(adv.iloc[-1]),
+                  "dec": int(dec.iloc[-1]), "p50": float(p50.iloc[-1]), "p200": float(p200.iloc[-1]),
+                  "up4": int(up4.iloc[-1]), "dn4": int(dn4.iloc[-1])},
+    }
+
+    # ---- indexes + regime
+    ic = px["Close"][idx_syms]
+    itr = {s: trend_series(ic[s].dropna()) for s in idx_syms}
+    indexes = []
+    for s in idx_syms:
+        sr = ic[s].dropna()
+        indexes.append({"sym": s, "name": cfg["idx"][s], "last": sr.iloc[-1], "d1": (sr.iloc[-1] / sr.iloc[-2] - 1) * 100,
+                        "d5": (sr.iloc[-1] / sr.iloc[-6] - 1) * 100, "trend": itr[s].iloc[-1],
+                        "spark": sr.iloc[-40:].round(2).tolist()})
+    reg_hist = []
+    for k in range(-30, 0):
+        try:
+            d = dates[k]
+            trs = [itr[s].reindex(dates).ffill().iloc[k] for s in idx_syms[:2]]
+            lab, sc, _ = score_regime(trs, p50.iloc[k], nh.iloc[k] - nl.iloc[k], up4.iloc[k], dn4.iloc[k])
+            reg_hist.append({"d": d, "label": lab, "score": sc})
+        except Exception:
+            pass
+    label, score, why = score_regime([itr[s].iloc[-1] for s in idx_syms[:2]], float(p50.iloc[-1]),
+                                     float(nh.iloc[-1] - nl.iloc[-1]), float(up4.iloc[-1]), float(dn4.iloc[-1]))
+    regime = {"label": label, "score": score, "why": why, "history": reg_hist}
+
+    # ---- per-stock table
+    adr = ((H / L - 1).rolling(20).mean() * 100).iloc[-1]
+    r5 = ((C / C.shift(5) - 1) * 100).iloc[-1]
+    d1 = (R * 100).iloc[-1]
+    tab = pd.DataFrame({"px": C.iloc[-1], "d1": d1, "r5": r5, "adr": adr, "group": uni["group"], "name": uni["name"]})
+    tab["adv"] = tab.d1 > 0
+
+    groups = []
+    for g, df in tab.groupby("group"):
+        if len(df) < 5: continue
+        groups.append({"group": g, "r5": float(df.r5.clip(-50, 50).mean()), "n": len(df), "adv": int(df.adv.sum()),
+                       "leaders": [{"sym": i.replace(".NS", ""), "r5": r.r5, "adr": r.adr, "d1": r.d1}
+                                   for i, r in (df[df.adr >= 4].nlargest(4, "r5") if (df.adr >= 4).sum() >= 2
+                                                else df.nlargest(4, "r5")).iterrows()]})
+    groups = sorted(groups, key=lambda x: -x["r5"])[:8]
+
+    # ---- SIP / EP engine
+    prev = C.shift(1)
+    gapv = O / prev - 1
+    volx = Vadj / Vadj.rolling(20).mean().shift(1)
+    runup = prev / C.shift(21) - 1
+    hold = (C - L) / (H - L).replace(0, np.nan)
+    trig = ((gapv >= cfg["gap"]) & (volx >= 3) & ((C * Vadj) >= cfg["min_dv"] * 2) & (runup >= -0.2) & (runup <= 0.3)
+            & (hold >= 0.4) & (C >= cfg["min_px"]))
+    E10, E20 = ema(C, 10), ema(C, 20)
+    LOOK = 60
+    tv = trig.iloc[-LOOK:].values
+    base = len(C) - LOOK
+    sips, eps = [], []
+    for j, sym in enumerate(C.columns):
+        col = np.where(tv[:, j])[0]
+        if not len(col): continue
+        pos = base + int(col[-1])
+        k = len(C) - 1 - pos
+        closes = C[sym].values; lows = L[sym].values
+        if np.any(closes[pos + 1:] < lows[pos]): continue          # failed: closed below trigger-day low
+        e20 = E20[sym].values
+        row = dict(sym=sym.replace(".NS", ""), yf=sym, name=uni.loc[sym, "name"], group=uni.loc[sym, "group"],
+                   px=closes[-1], d1=d1[sym], trig_date=dates[pos], trig_px=closes[pos], precat=prev[sym].values[pos],
+                   adr=adr[sym], gap=gapv[sym].values[pos] * 100, volx=volx[sym].values[pos], day=k)
+        # quality score 0-100
+        gcomp = min((row["gap"] / max(row["adr"], 1)) / 4, 1) * 30
+        vcomp = min(row["volx"] / 10, 1) * 25
+        rng_ = max(H[sym].values[pos] - lows[pos], 1e-9)
+        hq = np.mean([(closes[i] - lows[pos]) / rng_ for i in range(pos + 1, len(C))]) if k else hold[sym].values[pos]
+        hcomp = float(np.clip(hq, 0, 1.2)) / 1.2 * 25
+        ext = (closes[-1] / e20[-1] - 1) * 100
+        rcomp = float(np.clip(1 - max(ext - 15, 0) / 25, 0, 1)) * 20
+        score = int(round(gcomp + vcomp + hcomp + rcomp))
+        row["grade"] = ("A" if score >= 80 else "B" if score >= 65 else "C") + str(score)
+        row["ema20"] = e20[-1]; row["ext"] = ext
+        a = max(0, len(C) - 45)
+        row["spark"] = dict(c=C[sym].iloc[a:].round(2).tolist(), e10=E10[sym].iloc[a:].round(2).tolist(),
+                            e20=E20[sym].iloc[a:].round(2).tolist(), t=pos - a,
+                            d0=dates[a].strftime("%Y-%m-%d"), d1=dates[-1].strftime("%Y-%m-%d"))
+        if k < 5:
+            row["status"] = "sip"; sips.append(row)
+        else:
+            brk = np.where(closes[pos + 5:] < e20[pos + 5:])[0]
+            row["confirmed"] = dates[pos + 5]
+            if len(brk):
+                bi = pos + 5 + int(brk[0])
+                if len(C) - 1 - bi < 5:
+                    row["status"] = "broke"; row["broke"] = dates[bi]; eps.append(row)
+            else:
+                row["status"] = "confirmed"; eps.append(row)
+
+    # best-effort catalyst headlines (live only)
+    if cfg["news"] and not demo:
+        try:
+            import yfinance as yf
+            for r in sips[:12]:
+                try:
+                    nw = yf.Ticker(r["yf"]).news or []
+                    it = nw[0].get("content", nw[0]) if nw else {}
+                    r["headline"] = it.get("title")
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    new_sip = sorted([r for r in sips if r["day"] == 0], key=lambda r: -r["gap"])
+    active_sip = sorted([r for r in sips if r["day"] > 0], key=lambda r: r["day"])
+    eps = sorted(eps, key=lambda r: (r["status"] != "confirmed", -int(r["grade"][1:])))
+
+    # ---- watchlist (specials)
+    seen, watch = set(), []
+    for r in new_sip + active_sip + [e for e in eps if e["status"] == "confirmed"][:6]:
+        if r["sym"] not in seen: seen.add(r["sym"]); watch.append(r)
+    movers = tab[(tab.d1 >= 8) & (~tab.index.map(lambda s: s.replace(".NS", "")).isin(seen))].nlargest(3, "d1")
+    for sym, r in movers.iterrows():
+        a = max(0, len(C) - 45)
+        watch.append(dict(sym=sym.replace(".NS", ""), name=r["name"], group=r["group"], px=r.px, d1=r.d1, adr=r.adr,
+                          status="mover", day=None, trig_date=None, trig_px=None, precat=None,
+                          spark=dict(c=C[sym].iloc[a:].round(2).tolist(), e10=E10[sym].iloc[a:].round(2).tolist(),
+                                     e20=E20[sym].iloc[a:].round(2).tolist(), t=None,
+                                     d0=dates[a].strftime("%Y-%m-%d"), d1=dates[-1].strftime("%Y-%m-%d"))))
+
+    # ---- extras per phase
+    extras = {}
+    if phase == "pre" and cfg["fut"] and not demo:
+        extras["futures"], extras["premarket"] = premarket(cfg, tab, sips, eps)
+    elif phase == "pre" and demo:
+        extras["futures"] = [{"name": "S&P futures", "pct": 0.32}, {"name": "Nasdaq futures", "pct": 0.51},
+                             {"name": "Russell futures", "pct": -0.12}]
+        extras["premarket"] = [{"sym": r["sym"], "pct": round(float(np.random.default_rng(i).normal(0, 3)), 2),
+                                "px": r["px"], "tag": r["status"]} for i, r in enumerate(watch[:8])]
+
+    status = "final" if (not live and phase != "pre") else ("live" if live else "pre-open")
+    out = dict(
+        market=mkt, name=cfg["name"], cur=cfg["cur"], phase=phase, status=status, demo=demo,
+        asof_utc=now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), asof_local=now_l.strftime("%Y-%m-%d %H:%M %Z"),
+        session=last, live=live, universe=N, warnings=warnings,
+        regime=regime, breadth=breadth, indexes=indexes, groups=groups,
+        sip=dict(new=new_sip, active=active_sip), ep=eps, watch=watch, extras=extras,
+        movers=dict(
+            up=[dict(sym=i.replace(".NS", ""), d1=r.d1, px=r.px, group=r.group) for i, r in tab.nlargest(8, "d1").iterrows()],
+            dn=[dict(sym=i.replace(".NS", ""), d1=r.d1, px=r.px, group=r.group) for i, r in tab.nsmallest(8, "d1").iterrows()]),
+    )
+    return out
+
+
+def premarket(cfg, tab, sips, eps):
+    import yfinance as yf
+    fut = []
+    try:
+        d = yf.download(list(cfg["fut"]), period="5d", interval="1d", progress=False, auto_adjust=True)["Close"]
+        for s, n in cfg["fut"].items():
+            if s in d and d[s].dropna().shape[0] >= 2:
+                x = d[s].dropna(); fut.append({"name": n, "pct": float((x.iloc[-1] / x.iloc[-2] - 1) * 100)})
+    except Exception as e:
+        print(f"[warn] futures: {e}", file=sys.stderr)
+    pm = []
+    try:
+        names = [r["yf"] for r in sips + eps][:40] + list(tab.reindex(tab.d1.abs().sort_values(ascending=False).index).index[:40])
+        names = list(dict.fromkeys(names))
+        d = yf.download(names, period="2d", interval="5m", prepost=True, progress=False, auto_adjust=True)["Close"]
+        for s in names:
+            if s in d and d[s].dropna().shape[0]:
+                last = float(d[s].dropna().iloc[-1]); ref = float(tab.loc[s, "px"])
+                pm.append({"sym": s, "px": last, "pct": (last / ref - 1) * 100,
+                           "tag": "EP/SIP" if s in {r["yf"] for r in sips + eps} else "mover"})
+        pm = sorted(pm, key=lambda x: -abs(x["pct"]))[:14]
+    except Exception as e:
+        print(f"[warn] premarket: {e}", file=sys.stderr)
+    return fut, pm
+
+
+# ----------------------------------------------------------------------------- main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--market", choices=["US", "IN", "ALL"], default="ALL")
+    ap.add_argument("--phase", choices=["pre", "mid", "close"], default="close")
+    ap.add_argument("--demo", action="store_true")
+    a = ap.parse_args()
+    os.makedirs(DATA, exist_ok=True)
+    now = dt.datetime.now(dt.timezone.utc)
+    for mkt in (["US", "IN"] if a.market == "ALL" else [a.market]):
+        try:
+            if a.demo:
+                u, px = demo_data(mkt)
+            else:
+                u = load_universe(mkt, False)
+                idx = list(CFG[mkt]["idx"])
+                px = load_prices(list(u.symbol) + idx)
+            res = analyze(mkt, a.phase, u, px, a.demo, now)
+            with open(os.path.join(DATA, f"{mkt}.json"), "w") as f:
+                json.dump(clean(res), f, separators=(",", ":"))
+            print(f"[ok] {mkt} {a.phase}: universe={res['universe']} regime={res['regime']['label']} "
+                  f"sip={len(res['sip']['new']) + len(res['sip']['active'])} ep={len(res['ep'])}")
+        except Exception as e:
+            import traceback; traceback.print_exc()
+            print(f"[fail] {mkt}: {e}  (keeping previous data/{mkt}.json)", file=sys.stderr)
+            if a.market != "ALL": sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

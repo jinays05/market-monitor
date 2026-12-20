@@ -100,10 +100,19 @@ function spark(v,w=120,h=34,col='var(--acc)'){
   return `<svg viewBox="0 0 ${w} ${h}" style="height:${h}px"><polyline points="${p}" fill="none" stroke="${col}" stroke-width="1.5"/></svg>`}
 
 function mini(s){
-  const W=300,H=110,all=[...s.c,...s.e10,...s.e20],a=Math.min(...all),b=Math.max(...all),r=(b-a)||1,n=s.c.length;
-  const P=v=>v.map((y,i)=>`${(i/(n-1)*W).toFixed(1)},${(H-4-(y-a)/r*(H-10)).toFixed(1)}`).join(' ');
-  let o=`<svg viewBox="0 0 ${W} ${H+12}"><polyline points="${P(s.e20)}" fill="none" stroke="var(--warn)" stroke-width="1"/><polyline points="${P(s.e10)}" fill="none" stroke="var(--acc)" stroke-width="1"/><polyline points="${P(s.c)}" fill="none" stroke="var(--hi)" stroke-width="1.6"/>`;
-  if(s.t!=null&&s.t>=0){const x=s.t/(n-1)*W;o+=`<line x1="${x}" x2="${x}" y1="0" y2="${H}" stroke="var(--up)" stroke-dasharray="2 3" stroke-width=".8"/>`}
+  const W=300,H=130,n=s.c.length,hasC=!!s.o;
+  const hi=hasC?s.h:s.c,lo=hasC?s.l:s.c;
+  const all=[...hi,...lo,...s.e10,...s.e20],a=Math.min(...all),b=Math.max(...all),r=(b-a)||1;
+  const Y=v=>(H-4-(v-a)/r*(H-10)).toFixed(1),X=i=>((i+.5)/n*W).toFixed(1);
+  const L=v=>v.map((y,i)=>`${X(i)},${Y(y)}`).join(' ');
+  let o=`<svg viewBox="0 0 ${W} ${H+12}">`;
+  if(s.t!=null&&s.t>=0)o+=`<rect x="${(s.t/n*W).toFixed(1)}" y="0" width="${(W/n).toFixed(1)}" height="${H}" fill="var(--acc)" opacity=".13"/>`;
+  o+=`<polyline points="${L(s.e20)}" fill="none" stroke="var(--warn)" stroke-width="1"/><polyline points="${L(s.e10)}" fill="none" stroke="var(--acc)" stroke-width="1"/>`;
+  if(hasC){const bw=Math.max(W/n*.62,1.5);
+    s.c.forEach((c,i)=>{const op=s.o[i],up=c>=op,col=up?'var(--up)':'var(--dn)',x=X(i);
+      const yo=+Y(op),yc=+Y(c);
+      o+=`<line x1="${x}" x2="${x}" y1="${Y(s.h[i])}" y2="${Y(s.l[i])}" stroke="${col}" stroke-width=".9"/><rect x="${(x-bw/2).toFixed(1)}" y="${Math.min(yo,yc).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(Math.abs(yo-yc),.8).toFixed(1)}" fill="${col}"><title>${s.c.length-1===i?'last':''} O ${op} H ${s.h[i]} L ${s.l[i]} C ${c}</title></rect>`})}
+  else o+=`<polyline points="${L(s.c)}" fill="none" stroke="var(--hi)" stroke-width="1.6"/>`;
   return o+`<text x="2" y="${H+10}" font-size="9" fill="var(--mut)">${s.d0}</text><text x="${W-2}" y="${H+10}" font-size="9" text-anchor="end" fill="var(--mut)">${s.d1}</text></svg>`}
 
 const BR=[['nhnl','Net new 52w highs − lows',0,null],['up4','Stocks up ≥4% (rising vol)',0,null],['dn4','Stocks down ≥4% (rising vol)',0,null],
@@ -169,7 +178,7 @@ function render(){
   // watchlist
   h+=`<h2>Watchlist</h2><div class="grid">${m.watch.map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}</div>
    <div class="mut sm">${r.status==='mover'?'Big mover — no trigger yet':r.status==='sip'?(r.day===0?'SIP · new today':`SIP · day ${r.day} of 5`):'Confirmed EP'} · ${esc(r.group)}${r.trig_date?` · trigger ${esc(r.trig_date)} ${px(m,r.trig_px)}, pre-catalyst ${px(m,r.precat)}`:''} · ADR ${f(r.adr)}%</div>${mini(r.spark)}</div>`).join('')}</div>
-   <div class="mut sm">Chart: white = close, blue = EMA10, amber = EMA20, dashed green = trigger day.</div>`;
+   <div class="mut sm">Daily candles (green up, red down) · blue = EMA10 · amber = EMA20 · shaded column = trigger day.</div>`;
 
   app.innerHTML=h;
   document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{span=+b.dataset.s;render()});

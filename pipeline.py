@@ -324,7 +324,9 @@ def analyze(mkt, phase, u, px, demo, now_utc):
         row["grade"] = ("A" if score >= 80 else "B" if score >= 65 else "C") + str(score)
         row["ema20"] = e20[-1]; row["ext"] = ext
         a = max(0, len(C) - 45)
-        row["spark"] = dict(c=C[sym].iloc[a:].round(2).tolist(), e10=E10[sym].iloc[a:].round(2).tolist(),
+        row["spark"] = dict(o=O[sym].iloc[a:].round(2).tolist(), h=H[sym].iloc[a:].round(2).tolist(),
+                            l=L[sym].iloc[a:].round(2).tolist(),
+                            c=C[sym].iloc[a:].round(2).tolist(), e10=E10[sym].iloc[a:].round(2).tolist(),
                             e20=E20[sym].iloc[a:].round(2).tolist(), t=pos - a,
                             d0=dates[a].strftime("%Y-%m-%d"), d1=dates[-1].strftime("%Y-%m-%d"))
         if k < 5:
@@ -366,7 +368,9 @@ def analyze(mkt, phase, u, px, demo, now_utc):
         a = max(0, len(C) - 45)
         watch.append(dict(sym=sym.replace(".NS", ""), name=r["name"], group=r["group"], px=r.px, d1=r.d1, adr=r.adr,
                           status="mover", day=None, trig_date=None, trig_px=None, precat=None,
-                          spark=dict(c=C[sym].iloc[a:].round(2).tolist(), e10=E10[sym].iloc[a:].round(2).tolist(),
+                          spark=dict(o=O[sym].iloc[a:].round(2).tolist(), h=H[sym].iloc[a:].round(2).tolist(),
+                                     l=L[sym].iloc[a:].round(2).tolist(),
+                                     c=C[sym].iloc[a:].round(2).tolist(), e10=E10[sym].iloc[a:].round(2).tolist(),
                                      e20=E20[sym].iloc[a:].round(2).tolist(), t=None,
                                      d0=dates[a].strftime("%Y-%m-%d"), d1=dates[-1].strftime("%Y-%m-%d"))))
 

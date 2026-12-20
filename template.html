@@ -39,6 +39,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .scroll{overflow-x:auto}
 .scroll th:first-child,.scroll td:first-child{position:sticky;left:0;z-index:1;background:var(--card);box-shadow:1px 0 0 var(--line)}
 .rm,.rs{padding:0 7px;line-height:1.5;border-radius:6px;font-size:12px;color:var(--mut)}.rm:hover{color:var(--dn);border-color:var(--dn)}.rs{margin:2px 4px 0 0}
+.tk{color:inherit;text-decoration:none;border-bottom:1px dotted var(--mut)}.tk:hover{color:var(--acc);border-bottom-color:var(--acc)}
+#tvm{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}#tvm[hidden]{display:none}
+.tvbox{background:var(--card);border:1px solid var(--line);border-radius:12px;width:min(1180px,100%);height:min(85vh,800px);display:flex;flex-direction:column;overflow:hidden}
+.tvh{display:flex;gap:12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}.tvh a{color:var(--acc);font-size:12px}#tvb{flex:1;min-height:0}
 .leg{margin-top:4px}.leg span{margin-right:10px}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .strip{display:flex;gap:3px;flex-wrap:wrap;margin-top:8px}
@@ -71,6 +75,7 @@ details summary{cursor:pointer;color:var(--mut)}
 <div id="app"></div>
 <p class="mut sm" id="foot"></p>
 </div>
+<div id="tvm" hidden role="dialog" aria-modal="true" aria-labelledby="tvt"><div class="tvbox"><div class="tvh"><b id="tvt"></b><span class="sp"></span><a id="tvo" href="#" target="_blank" rel="noopener">Open on TradingView ↗</a><button type="button" id="tvc" aria-label="Close chart">✕</button></div><div id="tvb"></div></div></div>
 <script id="seed" type="application/json">__SEED__</script>
 <script>
 const SCHEDULE={US:{tz:'ET',t:['09:00','12:30','16:45'],labels:['Pre-market','Midday','After close']},
@@ -157,13 +162,25 @@ function chartPills(r,m){
   <span class="tag">Volume ${r.trig_vol?f(r.trig_vol/1e6,2)+'M':''}${volx} · ${m.cur}${f((r.trig_dvol||0)/1e6,1)}M traded</span></div>`}
 
 
+// TradingView: ticker links + popup chart (free Advanced Chart widget). India = NSE; US = bare ticker.
+const tvSym=(mk,s)=>{s=String(s).replace(/\.NS$/,'');return mk==='IN'?'NSE:'+s.replace(/[&-]/g,'_'):s.replace(/-/g,'.')};
+const tvUrl=(mk,s)=>'https://www.tradingview.com/chart/?symbol='+encodeURIComponent(tvSym(mk,s));
+const tk=(mk,s)=>`<a class="tk" href="${tvUrl(mk,s)}" target="_blank" rel="noopener" data-mk="${esc(mk)}" data-sym="${esc(s)}" title="Open chart">${esc(s)}</a>`;
+let TVLAST=null;
+function openChart(mk,s,from){
+  TVLAST=from||null;$('#tvt').textContent=tvSym(mk,s);$('#tvo').href=tvUrl(mk,s);
+  const box=$('#tvb');box.innerHTML='<div class="tradingview-widget-container" style="height:100%;width:100%"><div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div></div>';
+  const sc=document.createElement('script');sc.src='https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';sc.async=true;
+  sc.text=JSON.stringify({autosize:true,symbol:tvSym(mk,s),interval:'D',timezone:'exchange',theme:THEME,style:'1',locale:'en',allow_symbol_change:true,calendar:false,support_host:'https://www.tradingview.com'});
+  box.firstChild.appendChild(sc);$('#tvm').hidden=false;document.body.style.overflow='hidden';$('#tvc').focus()}
+function closeChart(){$('#tvm').hidden=true;$('#tvb').innerHTML='';document.body.style.overflow='';if(TVLAST&&TVLAST.focus)TVLAST.focus();TVLAST=null}
 // Removed stocks: per-browser (localStorage). Hidden until a NEW trigger (different trig_date) brings them back.
 let DIS={};try{DIS=JSON.parse(localStorage.getItem('dis')||'{}')||{}}catch(e){DIS={}}
 const saveDis=()=>{try{localStorage.setItem('dis',JSON.stringify(DIS))}catch(e){}};
 const isDis=(mk,r)=>(DIS[mk]||{})[r.sym]===(r.trig_date||'');
 const rmBtn=r=>`<button type="button" class="rm" data-sym="${esc(r.sym)}" title="Remove until a new trigger" aria-label="Remove ${esc(r.sym)} from tracker">✕</button>`;
 const WLIM=12,SHOWALL={};
-function watchCards(m,list,n){return list.slice(0,n).map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}${rmBtn(r)}</div>
+function watchCards(m,list,n){return list.slice(0,n).map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${tk(m.market,r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}${rmBtn(r)}</div>
    <div class="mut sm">${r.status==='watchlist'?'Midcap watchlist':r.status==='sip'?(r.day===0?'SIP · new':'SIP · day '+r.day+'/10'):'Confirmed EP'} · ${esc(r.group)}${r.trig_date?` · trigger ${esc(r.trig_date)} ${px(m,r.trig_px)}, pre-catalyst ${px(m,r.precat)}`:''} · ADR ${f(r.adr)}%</div>
    ${chartPills(r,m)}${r.news?`<div style="margin:4px 0">${cat(r)}</div>`:''}${mini(r.spark,r,m)}</div>`).join('')}
 
@@ -215,7 +232,7 @@ function render(){
    <div class="leaders">${g.leaders.length?g.leaders.map(l=>`<span><b>${esc(l.sym)}</b> ${pc(l.r5)} <span class="mut">contrib ${f(l.contribution,2)} · ADR ${f(l.adr)}%</span></span>`).join(''):'<span class="mut sm">No positive-contribution driver passes ADR filter</span>'}</div></details>`).join('')}</div>`;
 
   // SIP: trigger + catalyst why it matters, factual stats only
-  const sipRow=r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td>
+  const sipRow=r=>`<tr><td><b>${tk(cur,r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td>
    <td>${esc(r.trig_date)}<div class="mut sm">trigger ${px(m,r.trig_px)} · pre-catalyst ${px(m,r.precat)}</div></td>
    <td class="n">+${f(r.gap)}%</td><td class="n">${f(r.base_ret_6m,0)}%</td><td class="n">${f(r.adr)}%</td>
    <td class="n">${r.day===0?'<b>new</b>':`day ${r.day}/10`}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`;
@@ -225,13 +242,13 @@ function render(){
 
   // Confirmed EP
   const conf=m.ep.filter(r=>r.status==='confirmed'&&!isDis(cur,r));
-  h+=`<h2>Confirmed EP — tracked until close below 20-day EMA</h2><div class="card scroll">`+(conf.length?`<table><tr><th>Stock</th><th class="n">Price</th><th>Trigger</th><th>Confirmed</th><th class="n">Day</th><th class="n">EMA20</th><th class="n">vs EMA20</th><th>Grade</th><th style="min-width:240px">Catalyst — why it matters</th><th></th></tr>${conf.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td>${esc(r.trig_date)}<div class="mut sm">${px(m,r.trig_px)}</div></td><td>${esc(r.confirmed)}</td><td class="n">${r.day}</td><td class="n">${px(m,r.ema20)}</td><td class="n">${pc(r.ext)}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td><td>${rmBtn(r)}</td></tr>`).join('')}</table>`:`<span class="mut">None confirmed yet.</span>`)+`</div>`;
+  h+=`<h2>Confirmed EP — tracked until close below 20-day EMA</h2><div class="card scroll">`+(conf.length?`<table><tr><th>Stock</th><th class="n">Price</th><th>Trigger</th><th>Confirmed</th><th class="n">Day</th><th class="n">EMA20</th><th class="n">vs EMA20</th><th>Grade</th><th style="min-width:240px">Catalyst — why it matters</th><th></th></tr>${conf.map(r=>`<tr><td><b>${tk(cur,r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td>${esc(r.trig_date)}<div class="mut sm">${px(m,r.trig_px)}</div></td><td>${esc(r.confirmed)}</td><td class="n">${r.day}</td><td class="n">${px(m,r.ema20)}</td><td class="n">${pc(r.ext)}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td><td>${rmBtn(r)}</td></tr>`).join('')}</table>`:`<span class="mut">None confirmed yet.</span>`)+`</div>`;
 
   // Archive: failures kept, +1/+5/+20 outcomes
   const A=m.archive||{rows:[],scorecard:{},counts:{}};
   const scTxt=hzn=>{const x=A.scorecard['out_'+hzn];return x&&x.n?`${x.above}/${x.n} above trigger`:'—'};
   h+=`<h2>EP follow-through archive</h2><div class="card scroll"><div class="sm" style="margin-bottom:6px">+1 session: ${scTxt(1)} · +5: ${scTxt(5)} · +20: ${scTxt(20)} · failed ${A.counts.failed||0} · expired ${A.counts.expired||0} · broke 20EMA ${A.counts.broke||0}${A.screened_no_catalyst?` · screened out, no catalyst: ${A.screened_no_catalyst}`:''}</div>`+
-   (A.rows.length?`<table><tr><th>Stock</th><th>Trigger</th><th>Status</th><th class="n">Gap</th><th>Grade</th><th class="n">+1</th><th class="n">+5</th><th class="n">+20</th><th style="min-width:200px">Catalyst</th></tr>${A.rows.map(r=>`<tr><td><b>${esc(r.sym)}</b></td><td>${esc(r.trig_date)}</td><td>${esc(r.screen_reason||r.status)}</td><td class="n">+${f(r.gap)}%</td><td>${esc(r.grade)}</td><td class="n">${r.out_1==null?'—':pc(r.out_1)}</td><td class="n">${r.out_5==null?'—':pc(r.out_5)}</td><td class="n">${r.out_20==null?'—':pc(r.out_20)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut">No archive rows yet.</span>')+`</div>`;
+   (A.rows.length?`<table><tr><th>Stock</th><th>Trigger</th><th>Status</th><th class="n">Gap</th><th>Grade</th><th class="n">+1</th><th class="n">+5</th><th class="n">+20</th><th style="min-width:200px">Catalyst</th></tr>${A.rows.map(r=>`<tr><td><b>${tk(cur,r.sym)}</b></td><td>${esc(r.trig_date)}</td><td>${esc(r.screen_reason||r.status)}</td><td class="n">+${f(r.gap)}%</td><td>${esc(r.grade)}</td><td class="n">${r.out_1==null?'—':pc(r.out_1)}</td><td class="n">${r.out_5==null?'—':pc(r.out_5)}</td><td class="n">${r.out_20==null?'—':pc(r.out_20)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut">No archive rows yet.</span>')+`</div>`;
 
   // Watchlist charts (SIP + Confirmed EP + midcaps); first 12 rendered, rest on demand; removed stocks hidden
   const vis=m.watch.filter(r=>!isDis(cur,r)),nMid=vis.filter(r=>r.status==='watchlist').length;
@@ -266,8 +283,8 @@ async function showDay(m,d){
     <div class="sm" style="margin-top:6px">${x.indexes.map(i=>`<b>${esc(i.name)}</b> ${f(i.last,0)} ${pc(i.d1)} <span class="${i.trend}">${i.trend}</span>`).join(' &nbsp; ')}</div>
     <div class="sm mut" style="margin-top:6px">Breadth: new hi/lo ${x.breadth.new_hi}/${x.breadth.new_lo} · ≥4% up/dn ${x.breadth.up4}/${x.breadth.dn4} · above 50DMA ${f(x.breadth.p50,0)}% · above 200DMA ${f(x.breadth.p200,0)}%</div>
     <div class="sm" style="margin-top:6px"><b>Leading groups:</b> ${x.groups.map(g=>`${esc(g.group)} ${pc(g.r5)}`).join(' · ')}</div></div>
-    <div class="card scroll" style="margin-top:8px"><h3>SIP that day</h3>${x.sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Gap</th><th class="n">Vol×</th><th>Stage</th><th>Grade</th><th>News</th></tr>${x.sip.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td>${r.day===0?'new':'day '+r.day+'/10'}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>
-    <div class="card scroll" style="margin-top:8px"><h3>Confirmed EP that day</h3>${x.ep.filter(r=>r.status==='confirmed').length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th>Grade</th><th>Status</th><th>News</th></tr>${x.ep.filter(r=>r.status==='confirmed').map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td>${esc(r.grade)}</td><td>${esc(r.status)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>`}
+    <div class="card scroll" style="margin-top:8px"><h3>SIP that day</h3>${x.sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Gap</th><th class="n">Vol×</th><th>Stage</th><th>Grade</th><th>News</th></tr>${x.sip.map(r=>`<tr><td><b>${tk(m,r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td>${r.day===0?'new':'day '+r.day+'/10'}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>
+    <div class="card scroll" style="margin-top:8px"><h3>Confirmed EP that day</h3>${x.ep.filter(r=>r.status==='confirmed').length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th>Grade</th><th>Status</th><th>News</th></tr>${x.ep.filter(r=>r.status==='confirmed').map(r=>`<tr><td><b>${tk(m,r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td>${esc(r.grade)}</td><td>${esc(r.status)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>`}
   catch(e){el.innerHTML='<span class="err sm">Could not load that session.</span>'}}
 function tick(){const m=DB[cur];const e=$('#ago');if(!m||!e)return;
   const mins=Math.max(0,Math.round((Date.now()-Date.parse(m.asof_utc))/60000));
@@ -291,11 +308,17 @@ $('#theme').onclick=()=>{THEME=THEME==='light'?'dark':'light';try{localStorage.s
 applyTheme();
 if(!DB[cur])cur=Object.keys(DB)[0];
 $('#foot').innerHTML='Data: Yahoo Finance via yfinance (delayed, unofficial). Breadth is computed on the universe shown above, so counts differ from Stockbee/Stage2Stocks. Not investment advice.';
-document.addEventListener('click',e=>{const b=e.target.closest('.rm,.rs');if(!b)return;
+document.addEventListener('click',e=>{
+  if(e.target.id==='tvm'||e.target.closest('#tvc')){closeChart();return}
+  const a=e.target.closest('a.tk');
+  if(a){if(e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return; // modified clicks open TradingView in a new tab
+    e.preventDefault();openChart(a.dataset.mk,a.dataset.sym,a);return}
+  const b=e.target.closest('.rm,.rs');if(!b)return;
   const sym=b.dataset.sym,m=DB[cur],row=[...m.watch,...m.ep].find(r=>r.sym===sym);if(!row)return;
   DIS[cur]=DIS[cur]||{};
   if(b.classList.contains('rm'))DIS[cur][sym]=row.trig_date||'';else delete DIS[cur][sym];
   saveDis();const y=window.scrollY;render();window.scrollTo(0,y)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#tvm').hidden)closeChart()});
 render();
 </script>
 </body>

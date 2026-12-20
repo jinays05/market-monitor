@@ -50,7 +50,9 @@ svg{display:block;width:100%;height:auto}
 .leaders span{display:inline-block;margin:2px 8px 0 0;font-size:12px}
 details summary{cursor:pointer;color:var(--mut)}
 .err{color:var(--dn)}
-@media(max-width:600px){.wrap{padding:10px}}
+#wgrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:900px){#wgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.wrap{padding:10px}#wgrid{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>

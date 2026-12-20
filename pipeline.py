@@ -742,7 +742,7 @@ def archive(res):
     except Exception: idx = []
     idx = [x for x in idx if x["d"] != d]
     idx.append(dict(d=d, regime=rec["regime"]["label"], score=rec["regime"]["score"],
-                    sip=len(rec["sip"]), ep=len(rec["ep"])))
+                    sip=len(rec["sip"]), ep=sum(1 for r in rec["ep"] if r.get("status") == "confirmed")))
     idx.sort(key=lambda x: x["d"], reverse=True)
     json.dump(idx, open(ip, "w"), separators=(",", ":"))
 

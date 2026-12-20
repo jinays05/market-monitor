@@ -37,6 +37,9 @@ th{font-weight:600;color:var(--mut);text-align:left;padding:5px 8px;border-botto
 td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .scroll{overflow-x:auto}
+.scroll th:first-child,.scroll td:first-child{position:sticky;left:0;z-index:1;background:var(--card);box-shadow:1px 0 0 var(--line)}
+.leg{margin-top:4px}.leg span{margin-right:10px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .strip{display:flex;gap:3px;flex-wrap:wrap;margin-top:8px}
 .strip i{width:14px;height:14px;border-radius:3px;display:block}
 .strip .PRESS{background:var(--up)}.strip .SELECTIVE{background:var(--warn)}.strip .DEFEND{background:var(--dn)}
@@ -58,8 +61,8 @@ details summary{cursor:pointer;color:var(--mut)}
     <div class="mut sm" id="sub"></div>
   </div>
   <div class="row">
-    <div class="tabs" id="tabs"></div>
-    <button id="theme" title="Toggle light/dark">Theme</button>
+    <div class="tabs" id="tabs" role="group" aria-label="Market"></div>
+    <button id="theme" type="button" title="Toggle light/dark theme">Theme</button>
   </div>
 </header>
 <div id="app"></div>
@@ -73,11 +76,11 @@ const PH={pre:0,mid:1,close:2};
 let DB={},cur='US';
 try{DB=JSON.parse(document.getElementById('seed').textContent)}catch(e){DB={}}
 const $=s=>document.querySelector(s);
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f=(v,d=1)=>v==null?'–':Number(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 const pc=(v,d=1)=>{if(v==null)return '–';const r=Math.round(v*10**d)/10**d||0;return `<span class="${r>=0?'up':'dn'}">${r>0?'+':''}${f(r,d)}%</span>`};
 const cat=r=>{const n=r.news;if(!n||!n.title)return '<span class="mut sm">No headline found for trigger window</span>';
-  const ttl=esc(n.title),a=n.url?`<a href="${esc(n.url)}" target="_blank" rel="noopener" style="color:var(--acc)">${ttl}</a>`:ttl;
+  const ttl=esc(n.title),ok=/^https?:\/\//i.test(n.url||''),a=ok?`<a href="${esc(n.url)}" target="_blank" rel="noopener" style="color:var(--acc)">${ttl}</a>`:ttl;
   return `<div class="sm">${a}</div><div class="mut sm">${esc(n.source||'')}${n.date?' · '+esc(n.date):''}</div>`};
 const px=(m,v)=>(m.cur||'$')+f(v,v>=1000?0:2);
 
@@ -98,23 +101,26 @@ function bars(vals,labels,o={}){
   return s}
 
 
-function bars2(a,b,labels,o={}){ // grouped 5-day bars (up/down, %above 50/200)
+function bars2(a,b,labels,o={}){ // grouped 5-day bars; o.cols=[colA,colB], o.leg=[nameA,nameB]
   const n=a.length,W=300,H=110,pad=14,bw=W/n;
   const vals=[...a,...b].filter(v=>v!=null),ref=o.ref??0;
   const lo=Math.min(0,...vals.map(v=>v-ref)),hi=Math.max(0,...vals.map(v=>v-ref)),rng=(hi-lo)||1;
   const y0=pad+(H-2*pad)*(hi/rng);
   let s=`<svg viewBox="0 0 ${W} ${H+14}" role="img" aria-label="${esc(o.title)}">`;
+  const cols=o.cols||['var(--up)','var(--dn)'];
   s+=`<line x1="0" x2="${W}" y1="${y0}" y2="${y0}" stroke="var(--mut)" stroke-dasharray="3 3" stroke-width=".7"/>`;
-  [[a,'var(--up)'],[b,'var(--dn)']].forEach(([v,col],k)=>v.forEach((x,i)=>{if(x==null)return;
+  if(o.ref!=null)s+=`<text x="2" y="${y0-2}" font-size="8" fill="var(--mut)">${o.ref}</text>`;
+  [[a,cols[0]],[b,cols[1]]].forEach(([v,col],k)=>v.forEach((x,i)=>{if(x==null)return;
     const g=x-ref,h=Math.abs(g)/rng*(H-2*pad),y=g>=0?y0-h:y0;
-    s+=`<rect x="${i*bw+1+k*(bw/2)}" y="${y}" width="${bw/2-2}" height="${Math.max(h,1)}" rx="1.5" fill="${col}" opacity="${i===n-1?1:.55}"><title>${labels[i]}: ${f(x,o.d??0)}</title></rect>`}));
+    s+=`<rect x="${i*bw+1+k*(bw/2)}" y="${y}" width="${bw/2-2}" height="${Math.max(h,1)}" rx="1.5" fill="${col}" opacity="${i===n-1?1:.55}"><title>${labels[i]}${o.leg?' · '+o.leg[k]:''}: ${f(Math.abs(x),o.d??0)}</title></rect>`}));
   s+=`<text x="2" y="${H+11}" font-size="9" fill="var(--mut)">${labels[0]}</text><text x="${W-2}" y="${H+11}" text-anchor="end" font-size="9" fill="var(--mut)">${labels[n-1]}</text></svg>`;
+  if(o.leg)s+=`<div class="sm mut leg">${o.leg.map((t,k)=>`<span><span style="color:${cols[k]}">■</span> ${t}</span>`).join('')}</div>`;
   return s}
 
 function spark(v,w=120,h=34,col='var(--acc)'){
   const a=Math.min(...v),b=Math.max(...v),r=(b-a)||1;
   const p=v.map((y,i)=>`${(i/(v.length-1)*w).toFixed(1)},${(h-2-(y-a)/r*(h-4)).toFixed(1)}`).join(' ');
-  return `<svg viewBox="0 0 ${w} ${h}" style="height:${h}px"><polyline points="${p}" fill="none" stroke="${col}" stroke-width="1.5"/></svg>`}
+  return `<svg viewBox="0 0 ${w} ${h}" style="height:${h}px" aria-hidden="true"><polyline points="${p}" fill="none" stroke="${col}" stroke-width="1.5"/></svg>`}
 
 function mini(s,r,m){
   // Screenshot-style: 40 sessions, candles + EMA10/20 legend values,
@@ -126,8 +132,8 @@ function mini(s,r,m){
   const L=v=>v.map((y,i)=>`${X(i)},${Y(y)}`).join(' ');
   const cur=m?m.cur:'';
   let o=`<div class="sm mut">EMA 10 ${cur}${f(s.e10[n-1],2)} · EMA 20 ${cur}${f(s.e20[n-1],2)} · Volume</div>`;
-  o+=`<svg viewBox="0 0 ${W} ${H}">`;
-  [b,(a+b)/2,a].forEach(v=>{o+=`<line x1="0" x2="${W-44}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width=".6"/><text x="${W-40}" y="${+Y(v)+3}" font-size="9" fill="var(--mut)">${f(v,v>=1000?0:0)}</text>`});
+  o+=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(r.sym)} last ${n} sessions, candlesticks with EMA 10 and 20 and volume">`;
+  [b,(a+b)/2,a].forEach(v=>{o+=`<line x1="0" x2="${W-44}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width=".6"/><text x="${W-40}" y="${+Y(v)+3}" font-size="9" fill="var(--mut)">${f(v,v>=1000?0:2)}</text>`});
   const marker=(t,label,col)=>{if(t==null||t<0||t>=n)return '';
     return `<line x1="${X(t)}" x2="${X(t)}" y1="14" y2="${PH}" stroke="${col}" stroke-dasharray="3 3"/><rect x="${Math.max(0,X(t)-26)}" y="0" width="52" height="13" rx="6" fill="${col}"/><text x="${Math.max(26,X(t))}" y="10" font-size="8" text-anchor="middle" fill="#fff">${label}</text>`};
   o+=marker(s.t,'SIP','var(--acc)')+marker(s.tc,'EP conf.','#8b7bb8');
@@ -148,9 +154,14 @@ function chartPills(r,m){
   <span class="tag">Volume ${r.trig_vol?f(r.trig_vol/1e6,2)+'M':''}${volx} · ${m.cur}${f((r.trig_dvol||0)/1e6,1)}M traded</span></div>`}
 
 
+const WLIM=12,SHOWALL={};
+function watchCards(m,n){return m.watch.slice(0,n).map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}</div>
+   <div class="mut sm">${r.status==='watchlist'?'Midcap watchlist':r.status==='sip'?(r.day===0?'SIP · new':'SIP · day '+r.day+'/10'):'Confirmed EP'} · ${esc(r.group)}${r.trig_date?` · trigger ${esc(r.trig_date)} ${px(m,r.trig_px)}, pre-catalyst ${px(m,r.precat)}`:''} · ADR ${f(r.adr)}%</div>
+   ${chartPills(r,m)}${r.news?`<div style="margin:4px 0">${cat(r)}</div>`:''}${mini(r.spark,r,m)}</div>`).join('')}
+
 function render(){
   const m=DB[cur];const app=$('#app');
-  $('#tabs').innerHTML=Object.keys(DB).map(k=>`<button class="tab ${k===cur?'on':''}" data-m="${k}">${esc(DB[k].name)}</button>`).join('');
+  $('#tabs').innerHTML=Object.keys(DB).map(k=>`<button type="button" class="tab ${k===cur?'on':''}" data-m="${k}" aria-pressed="${k===cur}">${esc(DB[k].name)}</button>`).join('');
   document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{cur=b.dataset.m;try{localStorage.setItem('mkt',cur)}catch(e){}render()});
   if(!m){app.innerHTML='<div class="card err">No data yet. Run the pipeline.</div>';return}
   const sc=SCHEDULE[cur];
@@ -180,8 +191,8 @@ function render(){
   const B=m.breadth,S5=k=>B.series[k].slice(-5),L5=B.dates.slice(-5);
   h+=`<div class="grid" style="margin-top:10px">
    <div class="card"><h3>Net new 52w highs − lows</h3>${bars(S5('nhnl'),L5,{title:'Net new highs lows'})}</div>
-   <div class="card"><h3>Stocks up/down ≥4%</h3>${bars2(S5('up4'),S5('dn4').map(v=>-v),L5,{title:'Up down 4pct'})}</div>
-   <div class="card"><h3>% above 50/200DMA</h3>${bars2(S5('p50'),S5('p200'),L5,{title:'Above DMA',ref:50})}</div>
+   <div class="card"><h3>Stocks up/down ≥4%</h3>${bars2(S5('up4'),S5('dn4').map(v=>-v),L5,{title:'Up down 4pct',leg:['Up ≥4%','Down ≥4%']})}</div>
+   <div class="card"><h3>% above 50/200DMA</h3>${bars2(S5('p50'),S5('p200'),L5,{title:'Above DMA',ref:50,cols:['var(--acc)','var(--warn)'],leg:['% above 50DMA','% above 200DMA']})}</div>
    <div class="card"><h3>Advance %</h3>${bars(S5('adv'),L5,{title:'Advance pct',ref:50,d:1})}</div>
    <div class="card"><h3>Up-volume share %</h3>${bars(S5('udv'),L5,{title:'Up volume',ref:50,d:1})}</div>
    <div class="card"><h3>Equal-weight gap, 5d (pts)</h3>${bars(S5('ew'),L5,{title:'EW gap',d:1})}</div></div>`;
@@ -199,7 +210,7 @@ function render(){
   const sipRow=r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td>
    <td>${esc(r.trig_date)}<div class="mut sm">trigger ${px(m,r.trig_px)} · pre-catalyst ${px(m,r.precat)}</div></td>
    <td class="n">+${f(r.gap)}%</td><td class="n">${f(r.base_ret_6m,0)}%</td><td class="n">${f(r.adr)}%</td>
-   <td class="n">${r.day===0?'<b>new</b>':`day ${r.day}/5`}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`;
+   <td class="n">${r.day===0?'<b>new</b>':`day ${r.day}/10`}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`;
   const sip=[...m.sip.new,...m.sip.active];
   h+=`<h2>Stocks in Play (SIP) — ${esc(m.session)}</h2><div class="card scroll">`+(sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th>Trigger</th><th class="n">Gap</th><th class="n">6m base</th><th class="n">ADR</th><th class="n">Stage</th><th>Grade</th><th style="min-width:240px">Catalyst — why it matters</th></tr>${sip.map(sipRow).join('')}</table>
   <div class="mut sm" style="margin-top:6px">${cur==='US'?'US SIP: gap ≥10%, price &gt;$5, dollar volume ≥$1M':'India SIP: move ≥5%, price &gt;₹50, no volume check'} · strict 6+ month down/sideways base · catalyst required · EP only after 5 good sessions.</div>`:`<span class="mut">No SIP qualifiers.</span>`)+`</div>`;
@@ -214,13 +225,14 @@ function render(){
   h+=`<h2>EP follow-through archive</h2><div class="card scroll"><div class="sm" style="margin-bottom:6px">+1 session: ${scTxt(1)} · +5: ${scTxt(5)} · +20: ${scTxt(20)} · failed ${A.counts.failed||0} · expired ${A.counts.expired||0} · broke 20EMA ${A.counts.broke||0}${A.screened_no_catalyst?` · screened out, no catalyst: ${A.screened_no_catalyst}`:''}</div>`+
    (A.rows.length?`<table><tr><th>Stock</th><th>Trigger</th><th>Status</th><th class="n">Gap</th><th>Grade</th><th class="n">+1</th><th class="n">+5</th><th class="n">+20</th><th style="min-width:200px">Catalyst</th></tr>${A.rows.map(r=>`<tr><td><b>${esc(r.sym)}</b></td><td>${esc(r.trig_date)}</td><td>${esc(r.screen_reason||r.status)}</td><td class="n">+${f(r.gap)}%</td><td>${esc(r.grade)}</td><td class="n">${r.out_1==null?'—':pc(r.out_1)}</td><td class="n">${r.out_5==null?'—':pc(r.out_5)}</td><td class="n">${r.out_20==null?'—':pc(r.out_20)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut">No archive rows yet.</span>')+`</div>`;
 
-  // Watchlist charts (SIP + Confirmed EP; India 8 midcaps)
-  h+=`<h2>${cur==='IN'?'Watchlist — SIP / Confirmed EP / 8 midcaps':'Watchlist — SIP / Confirmed EP'}</h2><div class="grid">${m.watch.map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}</div>
-   <div class="mut sm">${r.status==='watchlist'?'Midcap watchlist':r.status==='sip'?(r.day===0?'SIP · new':'SIP · day '+r.day+'/5'):'Confirmed EP'} · ${esc(r.group)}${r.trig_date?` · trigger ${esc(r.trig_date)} ${px(m,r.trig_px)}, pre-catalyst ${px(m,r.precat)}`:''} · ADR ${f(r.adr)}%</div>
-   ${chartPills(r,m)}${r.news?`<div style="margin:4px 0">${cat(r)}</div>`:''}${mini(r.spark,r,m)}</div>`).join('')}</div>`;
+  // Watchlist charts (SIP + Confirmed EP + midcaps); first 12 rendered, rest on demand
+  const nMid=m.watch.filter(r=>r.status==='watchlist').length;
+  h+=`<h2>${nMid?`Watchlist — SIP / Confirmed EP / ${nMid} midcaps`:'Watchlist — SIP / Confirmed EP'}</h2><div class="grid" id="wgrid">${watchCards(m,SHOWALL[cur]?m.watch.length:WLIM)}</div>`;
+  if(!SHOWALL[cur]&&m.watch.length>WLIM)h+=`<p><button type="button" id="wmore">Show all ${m.watch.length} charts</button></p>`;
 
   h+=`<h2>History</h2><div id="hist"><span class="mut sm">Loading…</span></div>`;
   app.innerHTML=h;
+  const wm=$('#wmore');if(wm)wm.onclick=()=>{SHOWALL[cur]=true;$('#wgrid').innerHTML=watchCards(m,m.watch.length);wm.parentNode.remove()};
   loadHistory();
   tick();
 }
@@ -244,22 +256,29 @@ async function showDay(m,d){
     <div class="sm" style="margin-top:6px">${x.indexes.map(i=>`<b>${esc(i.name)}</b> ${f(i.last,0)} ${pc(i.d1)} <span class="${i.trend}">${i.trend}</span>`).join(' &nbsp; ')}</div>
     <div class="sm mut" style="margin-top:6px">Breadth: new hi/lo ${x.breadth.new_hi}/${x.breadth.new_lo} · ≥4% up/dn ${x.breadth.up4}/${x.breadth.dn4} · above 50DMA ${f(x.breadth.p50,0)}% · above 200DMA ${f(x.breadth.p200,0)}%</div>
     <div class="sm" style="margin-top:6px"><b>Leading groups:</b> ${x.groups.map(g=>`${esc(g.group)} ${pc(g.r5)}`).join(' · ')}</div></div>
-    <div class="card scroll" style="margin-top:8px"><h3>SIP that day</h3>${x.sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Gap</th><th class="n">Vol×</th><th>Stage</th><th>Grade</th><th>News</th></tr>${x.sip.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td>${r.day===0?'new':'day '+r.day+'/5'}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>
-    <div class="card scroll" style="margin-top:8px"><h3>Confirmed EP tracked that day</h3>${x.ep.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th>Grade</th><th>Status</th><th>News</th></tr>${x.ep.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td>${esc(r.grade)}</td><td>${esc(r.status)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>`}
+    <div class="card scroll" style="margin-top:8px"><h3>SIP that day</h3>${x.sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Gap</th><th class="n">Vol×</th><th>Stage</th><th>Grade</th><th>News</th></tr>${x.sip.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td>${r.day===0?'new':'day '+r.day+'/10'}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>
+    <div class="card scroll" style="margin-top:8px"><h3>Confirmed EP that day</h3>${x.ep.filter(r=>r.status==='confirmed').length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th>Grade</th><th>Status</th><th>News</th></tr>${x.ep.filter(r=>r.status==='confirmed').map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td>${esc(r.grade)}</td><td>${esc(r.status)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>`}
   catch(e){el.innerHTML='<span class="err sm">Could not load that session.</span>'}}
 function tick(){const m=DB[cur];const e=$('#ago');if(!m||!e)return;
   const mins=Math.max(0,Math.round((Date.now()-Date.parse(m.asof_utc))/60000));
   e.textContent=mins<60?mins+' min ago':(mins/60).toFixed(1)+' h ago'}
 setInterval(tick,30000);
 
-async function refresh(){ // pick up new data without reloading the page
+async function refresh(){ // pick up new data without reloading; polls tiny meta.json, falls back to full files
+  let meta=null;
+  try{const r=await fetch(`data/meta.json?t=${Date.now()}`,{cache:'no-store'});if(r.ok)meta=await r.json()}catch(e){}
   for(const k of Object.keys(DB)){
+    if(meta&&meta[k]&&meta[k]===DB[k].asof_utc)continue;
     try{const r=await fetch(`data/${k}.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)continue;
       const j=await r.json();if(j.asof_utc!==DB[k].asof_utc){DB[k]=j;if(k===cur)render()}}catch(e){}}}
 setInterval(refresh,5*60*1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 
-try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;const mk=localStorage.getItem('mkt');if(mk&&DB[mk])cur=mk}catch(e){}
-$('#theme').onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch(e){}};
+let THEME=(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';
+try{const t=localStorage.getItem('theme');if(t)THEME=t;const mk=localStorage.getItem('mkt');if(mk&&DB[mk])cur=mk}catch(e){}
+function applyTheme(){document.documentElement.dataset.theme=THEME;const b=$('#theme'),nxt=THEME==='light'?'dark':'light';
+  b.textContent=nxt==='dark'?'☾ Dark':'☀ Light';b.setAttribute('aria-label','Switch to '+nxt+' theme')}
+$('#theme').onclick=()=>{THEME=THEME==='light'?'dark':'light';try{localStorage.setItem('theme',THEME)}catch(e){}applyTheme()};
+applyTheme();
 if(!DB[cur])cur=Object.keys(DB)[0];
 $('#foot').innerHTML='Data: Yahoo Finance via yfinance (delayed, unofficial). Breadth is computed on the universe shown above, so counts differ from Stockbee/Stage2Stocks. Not investment advice.';
 render();

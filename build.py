@@ -10,6 +10,7 @@ for m in ("US", "IN"):
 os.makedirs(os.path.join(here, "docs", "data"), exist_ok=True)
 for m in seed:
     shutil.copy(os.path.join(here, "data", f"{m}.json"), os.path.join(here, "docs", "data", f"{m}.json"))
+json.dump({m: seed[m].get("asof_utc") for m in seed}, open(os.path.join(here, "docs", "data", "meta.json"), "w"), separators=(",", ":"))
 hs, hd = os.path.join(here, "data", "history"), os.path.join(here, "docs", "data", "history")
 if os.path.isdir(hs):
     shutil.copytree(hs, hd, dirs_exist_ok=True)

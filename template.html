@@ -44,6 +44,12 @@ ul.why{margin:6px 0 0;padding-left:18px}
 .tag{font-size:11px;padding:1px 6px;border-radius:5px;background:var(--line);color:var(--txt);margin-right:4px}
 .banner{background:#4a3b0f;color:#ffe08a;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px}
 svg{display:block;width:100%;height:auto}
+.tk{cursor:pointer;border-bottom:1px dotted var(--mut)}.tk:hover,.tk:focus{color:var(--acc);outline:none}
+#tvm{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;z-index:50;align-items:center;justify-content:center;padding:16px}
+#tvm.on{display:flex}
+#tvm .box{background:var(--card);border:1px solid var(--line);border-radius:12px;width:min(1100px,100%);height:min(720px,90vh);display:flex;flex-direction:column;padding:10px}
+#tvm .bar{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+#tvm .bar a{color:var(--acc)}#tvbox{flex:1;min-height:0;border-radius:8px;overflow:hidden}
 .lead{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.lc{min-width:0}
 details summary{cursor:pointer;color:var(--mut)}
 .err{color:var(--dn)}
@@ -65,6 +71,7 @@ details summary{cursor:pointer;color:var(--mut)}
 <div id="app"></div>
 <p class="mut sm" id="foot"></p>
 </div>
+<div id="tvm" role="dialog" aria-modal="true" aria-label="TradingView chart"><div class="box"><div class="bar"><b id="tvt"></b><span class="mut sm" id="tvmsg"></span><span class="sp"></span><a id="tvl" target="_blank" rel="noopener" class="sm">Open on TradingView ↗</a><button id="tvx">Close</button></div><div id="tvbox"></div></div></div>
 <script id="seed" type="application/json">__SEED__</script>
 <script>
 const SCHEDULE={US:{tz:'ET',t:['08:30','12:30','16:45'],labels:['Pre-market','Midday','After close']},
@@ -166,23 +173,23 @@ function render(){
 
   // groups
   h+=`<h2>Leading groups (5-day, equal-weight)</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${m.groups.map(g=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(g.group)}</h3><span class="sp"></span>${pc(g.r5)}</div>
-   <div class="mut sm">${g.adv}/${g.n} advancing today</div><div class="lead">${g.leaders.map(l=>`<div class="lc"><div class="row sm"><b>${esc(l.sym)}</b><span class="mut">${px(m,l.px)}</span><span class="sp"></span>${pc(l.r5,0)}</div>${l.spark?mini(l.spark,true):''}<div class="mut" style="font-size:11px">ADR ${f(l.adr)}% · today ${pc(l.d1)}</div></div>`).join('')}</div></div>`).join('')}</div>
+   <div class="mut sm">${g.adv}/${g.n} advancing today</div><div class="lead">${g.leaders.map(l=>`<div class="lc"><div class="row sm">${tk(l.sym)}<span class="mut">${px(m,l.px)}</span><span class="sp"></span>${pc(l.r5,0)}</div>${l.spark?mini(l.spark,true):''}<div class="mut" style="font-size:11px">ADR ${f(l.adr)}% · today ${pc(l.d1)}</div></div>`).join('')}</div></div>`).join('')}</div>
    <div class="mut sm">Leaders: top 5-day gainers in each group (ADR ≥ 4% when available). Candles with EMA10 (blue) and EMA20 (amber).</div>`;
 
   // movers
-  h+=`<h2>Biggest movers today</h2><div class="g2">${[['Gainers',m.movers.up],['Decliners',m.movers.dn]].map(([t,a])=>`<div class="card"><h3>${t}</h3><table>${a.map(r=>`<tr><td><b>${esc(r.sym)}</b> <span class="mut sm">${esc(r.group)}</span></td><td class="n">${px(m,r.px)}</td><td class="n">${pc(r.d1)}</td></tr>`).join('')}</table></div>`).join('')}</div>`;
+  h+=`<h2>Biggest movers today</h2><div class="g2">${[['Gainers',m.movers.up],['Decliners',m.movers.dn]].map(([t,a])=>`<div class="card"><h3>${t}</h3><table>${a.map(r=>`<tr><td>${tk(r.sym)} <span class="mut sm">${esc(r.group)}</span></td><td class="n">${px(m,r.px)}</td><td class="n">${pc(r.d1)}</td></tr>`).join('')}</table></div>`).join('')}</div>`;
 
   // SIP
-  const sipRow=r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td class="n">${pc(r.d1)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td class="n">${f(r.adr)}%</td><td class="n">${r.day===0?'<b>new</b>':`day ${r.day}/5`}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`;
+  const sipRow=r=>`<tr><td>${tk(r.sym)}<div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td class="n">${pc(r.d1)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td class="n">${f(r.adr)}%</td><td class="n">${r.day===0?'<b>new</b>':`day ${r.day}/5`}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`;
   const sip=[...m.sip.new,...m.sip.active];
   h+=`<h2>Stocks in Play (SIP)</h2><div class="card scroll">`+(sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Today</th><th class="n">Gap</th><th class="n">Vol ×20d</th><th class="n">ADR</th><th class="n">Stage</th><th>Grade</th><th style="min-width:240px">Catalyst around trigger</th></tr>${sip.map(sipRow).join('')}</table>
   <div class="mut sm" style="margin-top:6px">US: SEC filing within ±1 day of the trigger comes first (official), then news. India: news only. A date-matched headline may not be the true cause, so verify. Trigger = gap ≥ ${cur==='US'?8:6}% on ≥3× volume after a quiet run-up. SIP until 5 sessions pass without a close below the trigger-day low.</div>`:`<span class="mut">No SIP qualifiers.</span>`)+`</div>`;
 
   // EP
-  h+=`<h2>Confirmed EP — tracked until close below 20-day EMA</h2><div class="card scroll">`+(m.ep.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th class="n">EMA20</th><th class="n">vs EMA20</th><th>Grade</th><th>Status</th><th style="min-width:240px">Catalyst around trigger</th></tr>${m.ep.map(r=>`<tr style="${r.status==='broke'?'opacity:.55':''}"><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td class="n">${px(m,r.ema20)}</td><td class="n">${pc(r.ext)}</td><td>${esc(r.grade)}</td><td>${r.status==='broke'?`<span class="dn">broke EMA20 ${esc(r.broke)}</span>`:'<span class="up">holding</span>'}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:`<span class="mut">None tracked.</span>`)+`</div>`;
+  h+=`<h2>Confirmed EP — tracked until close below 20-day EMA</h2><div class="card scroll">`+(m.ep.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th class="n">EMA20</th><th class="n">vs EMA20</th><th>Grade</th><th>Status</th><th style="min-width:240px">Catalyst around trigger</th></tr>${m.ep.map(r=>`<tr style="${r.status==='broke'?'opacity:.55':''}"><td>${tk(r.sym)}<div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td class="n">${px(m,r.ema20)}</td><td class="n">${pc(r.ext)}</td><td>${esc(r.grade)}</td><td>${r.status==='broke'?`<span class="dn">broke EMA20 ${esc(r.broke)}</span>`:'<span class="up">holding</span>'}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:`<span class="mut">None tracked.</span>`)+`</div>`;
 
   // watchlist
-  h+=`<h2>Watchlist</h2><div class="grid">${m.watch.map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}</div>
+  h+=`<h2>Watchlist</h2><div class="grid">${m.watch.map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${tk(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}</div>
    <div class="mut sm">${r.status==='mover'?'Big mover — no trigger yet':r.status==='sip'?(r.day===0?'SIP · new today':`SIP · day ${r.day} of 5`):'Confirmed EP'} · ${esc(r.group)}${r.trig_date?` · trigger ${esc(r.trig_date)} ${px(m,r.trig_px)}, pre-catalyst ${px(m,r.precat)}`:''} · ADR ${f(r.adr)}%</div>${r.news?`<div style="margin:4px 0">${cat(r)}</div>`:''}${mini(r.spark)}</div>`).join('')}</div>
    <div class="mut sm">Daily candles (green up, red down) · blue = EMA10 · amber = EMA20 · shaded column = trigger day.</div>`;
 
@@ -192,6 +199,28 @@ function render(){
   document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{span=+b.dataset.s;render()});
   tick();
 }
+
+
+// ---- click a ticker -> TradingView chart (free embeddable Advanced Chart widget; falls back to a link)
+const tk=s=>`<b class="tk" data-s="${esc(s)}" role="button" tabindex="0" title="Open TradingView chart">${esc(s)}</b>`;
+function tvSymbol(s){return cur==='IN'?'NSE:'+s:s.replace(/-/g,'.')}
+let tvLoad=null;
+function loadTV(){if(window.TradingView)return Promise.resolve();
+  return tvLoad||(tvLoad=new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://s3.tradingview.com/tv.js';e.onload=ok;e.onerror=()=>{tvLoad=null;no()};document.head.appendChild(e)}))}
+async function openTV(s){
+  const sym=tvSymbol(s),m=$('#tvm');$('#tvt').textContent=sym;$('#tvmsg').textContent='';
+  $('#tvl').href='https://www.tradingview.com/chart/?symbol='+encodeURIComponent(sym);
+  const box=$('#tvbox');box.innerHTML='';m.classList.add('on');$('#tvx').focus();
+  try{await loadTV();
+    new TradingView.widget({autosize:true,symbol:sym,interval:'D',timezone:'Etc/UTC',style:'1',locale:'en',
+      theme:document.documentElement.dataset.theme==='light'?'light':'dark',enable_publishing:false,allow_symbol_change:true,
+      hide_side_toolbar:false,studies:['MAExp@tv-basicstudies','MAExp@tv-basicstudies'],container_id:'tvbox'});
+    $('#tvmsg').textContent='US tickers resolve to TradingView\'s default listing'
+  }catch(e){box.innerHTML='<div class="mut" style="padding:20px">The TradingView widget could not load (blocked or offline). Use “Open on TradingView ↗” above.</div>'}}
+function closeTV(){$('#tvm').classList.remove('on');$('#tvbox').innerHTML=''}
+document.addEventListener('click',e=>{const t=e.target.closest('.tk');if(t)openTV(t.dataset.s);else if(e.target.id==='tvm')closeTV()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTV();if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('tk')){e.preventDefault();openTV(e.target.dataset.s)}});
+$('#tvx').onclick=closeTV;
 
 // ---- history browser (reads data/history/*.json produced by after-close runs)
 let HIDX={},HSEL={};
@@ -212,8 +241,8 @@ async function showDay(m,d){
     <div class="sm" style="margin-top:6px">${x.indexes.map(i=>`<b>${esc(i.name)}</b> ${f(i.last,0)} ${pc(i.d1)} <span class="${i.trend}">${i.trend}</span>`).join(' &nbsp; ')}</div>
     <div class="sm mut" style="margin-top:6px">Breadth: new hi/lo ${x.breadth.new_hi}/${x.breadth.new_lo} · ≥4% up/dn ${x.breadth.up4}/${x.breadth.dn4} · above 50DMA ${f(x.breadth.p50,0)}% · above 200DMA ${f(x.breadth.p200,0)}%</div>
     <div class="sm" style="margin-top:6px"><b>Leading groups:</b> ${x.groups.map(g=>`${esc(g.group)} ${pc(g.r5)}`).join(' · ')}</div></div>
-    <div class="card scroll" style="margin-top:8px"><h3>SIP that day</h3>${x.sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Gap</th><th class="n">Vol×</th><th>Stage</th><th>Grade</th><th>News</th></tr>${x.sip.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td>${r.day===0?'new':'day '+r.day+'/5'}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>
-    <div class="card scroll" style="margin-top:8px"><h3>Confirmed EP tracked that day</h3>${x.ep.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th>Grade</th><th>Status</th><th>News</th></tr>${x.ep.map(r=>`<tr><td><b>${esc(r.sym)}</b><div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td>${esc(r.grade)}</td><td>${esc(r.status)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>`}
+    <div class="card scroll" style="margin-top:8px"><h3>SIP that day</h3>${x.sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Gap</th><th class="n">Vol×</th><th>Stage</th><th>Grade</th><th>News</th></tr>${x.sip.map(r=>`<tr><td>${tk(r.sym)}<div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td>${r.day===0?'new':'day '+r.day+'/5'}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>
+    <div class="card scroll" style="margin-top:8px"><h3>Confirmed EP tracked that day</h3>${x.ep.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th>Grade</th><th>Status</th><th>News</th></tr>${x.ep.map(r=>`<tr><td>${tk(r.sym)}<div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td>${esc(r.grade)}</td><td>${esc(r.status)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>`}
   catch(e){el.innerHTML='<span class="err sm">Could not load that session.</span>'}}
 function tick(){const m=DB[cur];const e=$('#ago');if(!m||!e)return;
   const mins=Math.max(0,Math.round((Date.now()-Date.parse(m.asof_utc))/60000));

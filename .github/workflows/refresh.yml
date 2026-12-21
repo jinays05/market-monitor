@@ -49,6 +49,8 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run pipeline
         if: steps.gate.outputs.market != ''
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
         run: |
           DEMO=""; [ "${{ github.event.inputs.demo }}" = "true" ] && DEMO="--demo"
           python pipeline.py --market ${{ steps.gate.outputs.market }} --phase ${{ steps.gate.outputs.phase }} $DEMO

@@ -510,6 +510,72 @@ def short_name(n):
     return n.strip(" ,.")
 
 
+# ----------------------------------------------------------------------------- SEC EDGAR filings (US catalysts)
+SEC_ITEMS = {"2.02": "Earnings results", "1.01": "Material agreement", "2.01": "Acquisition/disposition completed",
+             "1.02": "Agreement terminated", "2.03": "New debt obligation", "2.05": "Restructuring costs",
+             "2.06": "Impairment", "3.01": "Listing notice", "3.02": "Unregistered equity sale",
+             "4.02": "Financials non-reliance", "5.01": "Change of control", "5.02": "Executive/director change",
+             "1.05": "Cybersecurity incident", "7.01": "Reg FD disclosure", "8.01": "Other events"}
+SEC_RANK = ["2.02", "1.01", "2.01", "2.05", "1.02", "2.03", "5.01", "3.02", "5.02", "2.06", "4.02", "1.05", "8.01", "7.01"]
+SEC_STRONG = {"2.02", "1.01", "2.01", "1.02", "2.03", "2.05", "5.01"}
+_SEC = {"map": None, "subs": {}}
+
+
+def sec_headers():
+    """SEC requires a User-Agent that identifies you (project + contact email). Set SEC_USER_AGENT in the environment."""
+    ua = os.environ.get("SEC_USER_AGENT", "").strip()
+    return {"User-Agent": ua, "Accept-Encoding": "gzip, deflate"} if ua else None
+
+
+def sec_get(url):
+    import requests, time
+    time.sleep(0.15)                                   # stay well under SEC's 10 requests/second
+    r = requests.get(url, headers=sec_headers(), timeout=20)
+    r.raise_for_status()
+    return r.json()
+
+
+def sec_filing(sym, trig_date):
+    """Best SEC filing filed within +-1 day of the trigger date, or None. Needs SEC_USER_AGENT."""
+    if not sec_headers():
+        return None
+    if _SEC["map"] is None:
+        raw = sec_get("https://www.sec.gov/files/company_tickers.json")
+        _SEC["map"] = {v["ticker"].upper(): int(v["cik_str"]) for v in raw.values()}
+    cik = _SEC["map"].get(sym.upper().replace(".", "-"))
+    if cik is None:
+        return None
+    if cik not in _SEC["subs"]:
+        _SEC["subs"][cik] = sec_get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json")["filings"]["recent"]
+    rec = _SEC["subs"][cik]
+    td = pd.Timestamp(trig_date).normalize()
+    best, best_key = None, None
+    for i, form in enumerate(rec["form"]):
+        fd = pd.Timestamp(rec["filingDate"][i])
+        if abs((fd - td).days) > 1:
+            continue
+        items = [x.strip() for x in (rec.get("items", [""] * len(rec["form"]))[i] or "").split(",") if x.strip()]
+        if form.startswith("8-K"):
+            rk = min([SEC_RANK.index(x) for x in items if x in SEC_RANK] or [len(SEC_RANK)])
+            names = [SEC_ITEMS[x] for x in items if x in SEC_ITEMS] or ["Current report"]
+            label = f"{form}: {', '.join(names[:2])}" + (f" (Item {', '.join(x for x in items if x in SEC_ITEMS)})" if items else "")
+            strong = any(x in SEC_STRONG for x in items)
+        elif form in ("10-Q", "10-K"):
+            rk, label, strong = 1, f"{form}: {'Quarterly' if form == '10-Q' else 'Annual'} report", True
+        elif form == "6-K":
+            rk, label, strong = 20, "6-K: Foreign issuer report", False
+        else:
+            continue
+        key = (rk, abs((fd - td).days))
+        if best_key is None or key < best_key:
+            acc = rec["accessionNumber"][i].replace("-", "")
+            best_key = key
+            best = dict(title=label, url=f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{rec['primaryDocument'][i]}",
+                        source="SEC EDGAR", date=fd.strftime("%Y-%m-%d"), kind="filing", strong=strong)
+    return best
+
+
+
 def fetch_catalyst(mkt, r):
     """Google News RSS search restricted to the trigger window. Returns dict or None."""
     import requests, urllib.parse, xml.etree.ElementTree as ET
@@ -541,32 +607,49 @@ def fetch_catalyst(mkt, r):
 
 
 def attach_news(mkt, rows, demo):
-    """Adds r['news'] = {title,url,source,date} to SIP/EP rows. Cached in data/news_cache.json."""
+    """Adds r['news'] (primary catalyst) and r['news2'] (secondary). US: SEC filing first, Google News second.
+    India: Google News. Cached in data/news_cache.json (secondary stored under key + '#2')."""
     if demo:
-        for r in rows:
-            r["news"] = dict(title=f"(demo) {short_name(r['name'])} reports results, raises outlook", url=None,
-                             source="Demo", date=r["trig_date"].strftime("%Y-%m-%d"))
+        for n, r in enumerate(rows):
+            td = r["trig_date"].strftime("%Y-%m-%d")
+            if mkt == "US":
+                r["news"] = dict(title="(demo) 8-K: Earnings results (Item 2.02)", url=None, source="SEC EDGAR", date=td, kind="filing")
+                r["news2"] = dict(title=f"(demo) {short_name(r['name'])} raises outlook after strong quarter", url=None, source="Demo news", date=td) if n % 2 == 0 else None
+            else:
+                r["news"] = dict(title=f"(demo) {short_name(r['name'])} reports results, raises outlook", url=None, source="Demo", date=td)
+                r["news2"] = None
         return
     import time
     path = os.path.join(DATA, "news_cache.json")
     try: cache = json.load(open(path))
     except Exception: cache = {}
+    if mkt == "US" and not sec_headers():
+        print("[warn] SEC_USER_AGENT not set: skipping SEC filings (set it as a GitHub secret)", file=sys.stderr)
     fetched = 0
     for r in rows:
         key = f"{mkt}|{r['sym']}|{r['trig_date']:%Y-%m-%d}"
         if key in cache and (cache[key] or r["day"] >= 3):
-            r["news"] = cache[key]; continue
-        if fetched >= 45: continue
-        try:
-            r["news"] = fetch_catalyst(mkt, r); fetched += 1; time.sleep(0.4)
-            if r["news"] or r["day"] >= 3: cache[key] = r["news"]
-        except Exception as e:
-            print(f"[warn] news {r['sym']}: {e}", file=sys.stderr)
+            r["news"], r["news2"] = cache[key], cache.get(key + "#2"); continue
+        fil = gn = None
+        if mkt == "US":
+            try: fil = sec_filing(r["sym"], r["trig_date"])
+            except Exception as e: print(f"[warn] sec {r['sym']}: {e}", file=sys.stderr)
+        if not (fil and fil["strong"]) and fetched < 45:      # filing explains it -> skip the news search
+            try:
+                gn = fetch_catalyst(mkt, r); fetched += 1; time.sleep(0.4)
+            except Exception as e:
+                print(f"[warn] news {r['sym']}: {e}", file=sys.stderr)
+        if fil and (fil["strong"] or not gn): prim, sec2 = fil, gn
+        else: prim, sec2 = gn, fil
+        r["news"], r["news2"] = prim, sec2
+        if prim or r["day"] >= 3:
+            cache[key] = prim
+            if sec2: cache[key + "#2"] = sec2
     try:
-        keep = {k: v for k, v in cache.items() if k.split("|")[2] >= (pd.Timestamp.today() - pd.Timedelta(days=120)).strftime("%Y-%m-%d")}
+        cut = (pd.Timestamp.today() - pd.Timedelta(days=120)).strftime("%Y-%m-%d")
+        keep = {k: v for k, v in cache.items() if k.split("|")[2].split("#")[0] >= cut}
         json.dump(keep, open(path, "w"))
     except Exception: pass
-
 
 
 def premarket(cfg, tab, sips, eps):
@@ -608,9 +691,9 @@ def archive(res):
         indexes=[keep(i, ("name", "last", "d1", "d5", "trend")) for i in res["indexes"]],
         groups=[dict(group=g["group"], r5=g["r5"], adv=g["adv"], n=g["n"], leaders=[l["sym"] for l in g["leaders"]])
                 for g in res["groups"]],
-        sip=[keep(r, ("sym", "name", "group", "px", "d1", "gap", "volx", "adr", "day", "grade", "trig_date", "news"))
+        sip=[keep(r, ("sym", "name", "group", "px", "d1", "gap", "volx", "adr", "day", "grade", "trig_date", "news", "news2"))
              for r in res["sip"]["new"] + res["sip"]["active"]],
-        ep=[keep(r, ("sym", "name", "group", "px", "day", "confirmed", "grade", "status", "trig_date", "news", "ext"))
+        ep=[keep(r, ("sym", "name", "group", "px", "day", "confirmed", "grade", "status", "trig_date", "news", "news2", "ext"))
             for r in res["ep"]],
         movers=res["movers"])
     with open(os.path.join(hdir, f"{d}_{res['market']}.json"), "w") as f:

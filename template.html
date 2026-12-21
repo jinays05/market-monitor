@@ -130,7 +130,7 @@ function mini(s,c){
 const BR=[['nhnl','Net new 52w highs − lows',0,null],['up4','Stocks up ≥4% (rising vol)',0,null],['dn4','Stocks down ≥4% (rising vol)',0,null],
 ['p50','% above 50DMA',0,50],['p200','% above 200DMA',0,50],['adv','Advance % (adv ÷ adv+dec)',0,50],
 ['udv','Up-volume share %',0,50],['ew','Equal-weight gap, 5d (pts)',1,null]];
-let span=20;
+let span=20,tf='all';
 
 function render(){
   const m=DB[cur];const app=$('#app');
@@ -188,6 +188,19 @@ function render(){
   // EP
   h+=`<h2>Confirmed EP — tracked until close below 20-day EMA</h2><div class="card scroll">`+(m.ep.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th class="n">EMA20</th><th class="n">vs EMA20</th><th>Grade</th><th>Status</th><th style="min-width:240px">Catalyst around trigger</th></tr>${m.ep.map(r=>`<tr style="${r.status==='broke'?'opacity:.55':''}"><td>${tk(r.sym)}<div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td class="n">${px(m,r.ema20)}</td><td class="n">${pc(r.ext)}</td><td>${esc(r.grade)}</td><td>${r.status==='broke'?`<span class="dn">broke EMA20 ${esc(r.broke)}</span>`:'<span class="up">holding</span>'}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:`<span class="mut">None tracked.</span>`)+`</div>`;
 
+  // tracker
+  const T=m.tracker;
+  if(T){
+    const S=T.stats,lab={failed:'Failed',broke:'Broke EMA20',completed:'Completed',sip:'SIP',confirmed:'EP'};
+    const sr=k=>{const x=S[k];return x&&x.n?`<tr><td><b>${k}</b></td><td class="n">${x.n}</td><td class="n">${x.completed}</td><td class="n"><b>${f(x.hit,0)}%</b></td><td class="n">${x.failed}</td><td class="n">${x.broke}</td><td class="n">${pc(x.ret_end)}</td><td class="n">${pc(x.max_gain)}</td><td class="n">${pc(x.max_dd)}</td><td class="n">${x.active}</td></tr>`:`<tr><td><b>${k}</b></td><td class="mut" colspan="9">no closed setups yet</td></tr>`};
+    const rows=(a)=>a.map(r=>`<tr><td>${tk(r.sym)}<div class="mut sm">${esc(r.group)}</div></td><td>${esc(r.trig_date)}</td><td>${esc(r.grade)}</td><td>${lab[r.status]||r.status}${r.status==='sip'||r.status==='confirmed'?' · day '+r.day:''}</td><td class="n">${pc(r.ret_now)}</td><td class="n">${pc(r.max_gain)}</td><td class="n">${pc(r.max_dd)}</td><td class="sm">${r.end_date?esc(r.end_date)+'<div class="mut">'+esc(r.reason||'')+'</div>':''}</td><td>${cat(r)}</td></tr>`).join('');
+    const head='<tr><th>Stock</th><th>Trigger</th><th>Grade</th><th>Status</th><th class="n">Return</th><th class="n">Max gain</th><th class="n">Max DD</th><th>Ended</th><th style="min-width:220px">Catalyst</th></tr>';
+    const closed=T.closed.filter(r=>tf==='all'||r.status===tf);
+    h+=`<h2>Setup tracker — ${T.days}-session outcomes</h2><div class="card scroll"><h3>Scorecard by grade (closed setups)</h3><table><tr><th>Grade</th><th class="n">Closed</th><th class="n">Held ${T.days}d</th><th class="n">Hit rate</th><th class="n">Failed</th><th class="n">Broke</th><th class="n">Avg return at close</th><th class="n">Avg max gain</th><th class="n">Avg max DD</th><th class="n">Still active</th></tr>${['A','B','C','All'].map(sr).join('')}</table>
+    <div class="mut sm" style="margin-top:6px">Failed = closed below trigger-day low. Broke = closed below 20-day EMA after day 5. Completed = held ${T.days} sessions. Grade is fixed from the first 5 sessions (no look-ahead). Needs 20+ closed setups to mean much.</div></div>
+    <div class="card scroll" style="margin-top:10px"><h3>Active (${T.active.length})</h3>${T.active.length?`<table>${head}${rows(T.active)}</table>`:'<span class="mut sm">None</span>'}</div>
+    <div class="card scroll" style="margin-top:10px"><div class="row"><h3 style="margin:0">Closed (latest ${T.closed.length})</h3><span class="sp"></span><span class="tabs">${['all','completed','broke','failed'].map(k=>`<button data-tf="${k}" aria-pressed="${tf===k}">${k==='all'?'All':lab[k]}</button>`).join('')}</span></div>${closed.length?`<table style="margin-top:6px">${head}${rows(closed)}</table>`:'<div class="mut sm" style="margin-top:6px">None</div>'}</div>`}
+
   // watchlist
   h+=`<h2>Watchlist</h2><div class="grid">${m.watch.map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${tk(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}</div>
    <div class="mut sm">${r.status==='mover'?'Big mover — no trigger yet':r.status==='sip'?(r.day===0?'SIP · new today':`SIP · day ${r.day} of 5`):'Confirmed EP'} · ${esc(r.group)}${r.trig_date?` · trigger ${esc(r.trig_date)} ${px(m,r.trig_px)}, pre-catalyst ${px(m,r.precat)}`:''} · ADR ${f(r.adr)}%</div>${r.news?`<div style="margin:4px 0">${cat(r)}</div>`:''}${mini(r.spark)}</div>`).join('')}</div>
@@ -196,6 +209,7 @@ function render(){
   h+=`<h2>History</h2><div id="hist"><span class="mut sm">Loading…</span></div>`;
   app.innerHTML=h;
   loadHistory();
+  document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{tf=b.dataset.tf;render()});
   document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{span=+b.dataset.s;render()});
   tick();
 }

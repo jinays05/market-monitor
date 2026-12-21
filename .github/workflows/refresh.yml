@@ -1,17 +1,26 @@
 name: Refresh dashboard
 on:
   schedule:
-    # US 09:00 / 12:30 / 16:45 ET  (both DST offsets; scripts/gate.py lets only the right one through)
-    - cron: "0 13 * * 1-5"
-    - cron: "0 14 * * 1-5"
+    # Primary slots: US 08:30/12:30/16:45 ET (both DST offsets), India 08:30/12:30/16:15 IST.
+    # Each has a retry 50 min later because GitHub often delays/drops scheduled runs; gate.py skips finished slots.
+    - cron: "30 12 * * 1-5"
+    - cron: "30 13 * * 1-5"
     - cron: "30 16 * * 1-5"
     - cron: "30 17 * * 1-5"
     - cron: "45 20 * * 1-5"
     - cron: "45 21 * * 1-5"
-    # India 09:20 / 12:30 / 16:15 IST (UTC+5:30, no DST)
-    - cron: "50 3 * * 1-5"
+    - cron: "0 3 * * 1-5"
     - cron: "0 7 * * 1-5"
     - cron: "45 10 * * 1-5"
+    - cron: "20 13 * * 1-5"
+    - cron: "20 14 * * 1-5"
+    - cron: "20 17 * * 1-5"
+    - cron: "20 18 * * 1-5"
+    - cron: "35 21 * * 1-5"
+    - cron: "35 22 * * 1-5"
+    - cron: "50 3 * * 1-5"
+    - cron: "50 7 * * 1-5"
+    - cron: "35 11 * * 1-5"
   workflow_dispatch:
     inputs:
       market: { description: "US or IN (blank = gate decides)", required: false, default: "" }
@@ -28,7 +37,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
-      - run: pip install -r requirements.txt
       - id: gate
         run: |
           python scripts/gate.py
@@ -36,6 +44,9 @@ jobs:
             echo "market=${{ github.event.inputs.market }}" >> $GITHUB_OUTPUT
             echo "phase=${{ github.event.inputs.phase }}"   >> $GITHUB_OUTPUT
           fi
+      - name: Install dependencies
+        if: steps.gate.outputs.market != ''
+        run: pip install -r requirements.txt
       - name: Run pipeline
         if: steps.gate.outputs.market != ''
         run: |

@@ -299,7 +299,7 @@ def analyze(mkt, phase, u, px, demo, now_utc):
     for g, df in tab.groupby("group"):
         if len(df) < 5: continue
         groups.append({"group": g, "r5": float(df.r5.clip(-50, 50).mean()), "n": len(df), "adv": int(df.adv.sum()),
-                       "leaders": [{"sym": i.replace(".NS", ""), "r5": r.r5, "adr": r.adr, "d1": r.d1}
+                       "leaders": [{"sym": i.replace(".NS", ""), "yf": i, "r5": r.r5, "adr": r.adr, "d1": r.d1}
                                    for i, r in (df[df.adr >= 4].nlargest(4, "r5") if (df.adr >= 4).sum() >= 2
                                                 else df.nlargest(4, "r5")).iterrows()]})
     groups = sorted(groups, key=lambda x: -x["r5"])[:8]
@@ -313,6 +313,15 @@ def analyze(mkt, phase, u, px, demo, now_utc):
     trig = ((gapv >= cfg["gap"]) & (volx >= 3) & ((C * Vadj) >= cfg["min_dv"] * 2) & (runup >= -0.2) & (runup <= 0.3)
             & (hold >= 0.4) & (C >= cfg["min_px"]))
     E10, E20 = ema(C, 10), ema(C, 20)
+    # candlestick data for each group leader (last 45 sessions)
+    for g in groups:
+        for l in g["leaders"]:
+            sy = l.pop("yf"); a0 = max(0, len(C) - 45)
+            l["px"] = float(C[sy].iloc[-1])
+            l["spark"] = dict(o=O[sy].iloc[a0:].round(2).tolist(), h=H[sy].iloc[a0:].round(2).tolist(),
+                              l=L[sy].iloc[a0:].round(2).tolist(), c=C[sy].iloc[a0:].round(2).tolist(),
+                              e10=E10[sy].iloc[a0:].round(2).tolist(), e20=E20[sy].iloc[a0:].round(2).tolist(),
+                              t=None, d0=dates[a0].strftime("%Y-%m-%d"), d1=dates[-1].strftime("%Y-%m-%d"))
     LOOK = 60
     tv = trig.iloc[-LOOK:].values
     base = len(C) - LOOK

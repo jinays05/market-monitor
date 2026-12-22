@@ -908,7 +908,6 @@ AAT,American Assets Trust,Diversified REITs
 ABCB,Ameris Bancorp,Regional Banks
 ABG,Asbury Automotive Group,Automotive Retail
 ABM,"ABM Industries, Inc.",Environmental & Facilities Services
-ABR,Arbor Realty Trust,Mortgage REITs
 ACAD,Acadia Pharmaceuticals,Pharmaceuticals
 ACHC,Acadia Healthcare,Health Care Facilities
 ACIW,ACI Worldwide,Application Software
@@ -961,6 +960,7 @@ ATEN,"A10 Networks, Inc.",Systems Software
 ATMU,Atmus Filtration Technologies Inc.,Industrial Machinery & Supplies & Components
 AUB,"Atlantic Union Bankshares, Corp.",Regional Banks
 AVA,Avista Corporation,Multi-Utilities
+AVPT,AvePoint,Systems Software
 AWI,"Armstrong World Industries, Inc.",Building Products
 AWR,American States Water Company,Water Utilities
 AX,"Axos Financial, Inc.",Regional Banks
@@ -1155,6 +1155,7 @@ HTH,Hilltop Holdings Inc.,Regional Banks
 HTLD,"Heartland Express, Inc.",Cargo Ground Transportation
 HTO,H2O America,Water Utilities
 HUBG,"Hub Group, Inc.",Air Freight & Logistics
+HURN,Huron Consulting Group,Research & Consulting Services
 HWKN,"Hawkins, Inc.",Commodity Chemicals
 HZO,"MarineMax, Inc.",Other Specialty Retail
 IART,Integra Lifesciences Holdings,Health Care Equipment
@@ -1163,7 +1164,6 @@ ICHR,"Ichor Holdings, Ltd.",Semiconductor Materials & Equipment
 ICUI,ICU Medical,Health Care Supplies
 IIPR,"Innovative Industrial Properties, Inc.",Industrial REITs
 INDB,Independent Bank Corp.,Regional Banks
-INDV,Indivior,Pharmaceuticals
 INSP,"Inspire Medical Systems, Inc.",Health Care Equipment
 INSW,"International Seaways, Inc.",Oil & Gas Storage & Transportation
 INVA,"Innoviva, Inc.",Pharmaceuticals
@@ -1218,7 +1218,6 @@ LTC,"LTC Properties, Inc.",Health Care REITs
 LTH,"Life Time Group Holdings, Inc.",Leisure Facilities
 LUMN,Lumen Technologies,Alternative Carriers
 LW,Lamb Weston,Packaged Foods & Meats
-LXP,Lexington Realty Trust,Diversified REITs
 LYFT,"Lyft, Inc.",Passenger Ground Transportation
 LZ,"LegalZoom.com, Inc.",Research & Consulting Services
 LZB,"La-Z-Boy, Inc.",Home Furnishings
@@ -1251,6 +1250,7 @@ MRP,"Millrose Properties, Inc.",Single-Family Residential REITs
 MRTN,"Marten Transport, Ltd.",Cargo Ground Transportation
 MSEX,Middlesex Water Company,Water Utilities
 MSGK,MSG Knickerbockers Corp.,Movies & Entertainment
+MSGR,MSG Rangers Corp.,Movies & Entertainment
 MTCH,Match Group,Interactive Media & Services
 MTH,Meritage Homes Corporation,Homebuilding
 MTRN,Materion Corp.,Diversified Metals & Mining
@@ -1408,7 +1408,7 @@ STBA,"S&T Bancorp, Inc.",Regional Banks
 STC,Stewart Information Services Corporation,Property & Casualty Insurance
 STEP,StepStone Group,Asset Management & Custody Banks
 STRA,"Strategic Education, Inc.",Education Services
-SUPN,"Supernus, Inc.",Pharmaceuticals
+SUPN,"Supernus, Inc",Pharmaceuticals
 SXI,Standex International Corporation,Industrial Machinery & Supplies & Components
 SXT,Sensient Technologies,Specialty Chemicals
 TALO,"Talos Energy, Inc.",Oil & Gas Exploration & Production

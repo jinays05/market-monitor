@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Rank industry groups for the US (S&P 1500) and India (Nifty 500). No paid data.
+
+Company lists: Wikipedia (US, GICS sub-industry) and NSE (India, industry).
+Prices: Yahoo Finance through yfinance.
+A group's return is the MEDIAN of its stocks, so one big mover cannot carry it.
+A group leads when it ranks near the top in at least 2 of 1, 3 and 6 months.
+If a market fails, its last good data is kept.
+"""
+import datetime as dt, io, json, os, sys, time, urllib.request
+import pandas as pd
+
+OUT = os.environ.get("LEADING_GROUPS_OUT", "data/leading_groups.json")
+CACHE = os.path.join(os.path.dirname(OUT) or ".", "group_members.json")
+MIN_STOCKS, MIN_LISTS = 3, 2
+BARS = {"w1": 5, "m1": 21, "m3": 63, "m6": 126}
+LISTS = ("m1", "m3", "m6")
+UA = {"User-Agent": "Mozilla/5.0 (market-monitor; personal dashboard)"}
+WIKI = ["https://en.wikipedia.org/wiki/List_of_S%26P_" + p + "_companies" for p in ("500", "400", "600")]
+NSE = ["https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv",
+       "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv"]
+
+
+def get(url):
+    for i in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+                return r.read().decode("utf-8-sig")
+        except Exception as e:
+            err = e
+            time.sleep(3 * (i + 1))
+    raise RuntimeError(f"{url}: {err}")
+
+
+def members_us():
+    out = {}
+    for url in WIKI:
+        for t in pd.read_html(io.StringIO(get(url))):
+            cols = {str(c).strip().lower(): c for c in t.columns}
+            if "symbol" in cols and "gics sub-industry" in cols:
+                for s, g in zip(t[cols["symbol"]], t[cols["gics sub-industry"]]):
+                    if isinstance(s, str) and isinstance(g, str):
+                        out[s.strip().replace(".", "-")] = g.strip()
+                break
+        else:
+            raise RuntimeError("company table not found at " + url)
+    return out
+
+
+def members_in():
+    for url in NSE:
+        try:
+            t = pd.read_csv(io.StringIO(get(url)))
+            t.columns = [c.strip().lower() for c in t.columns]
+            return {s.strip() + ".NS": g.strip() for s, g in zip(t["symbol"], t["industry"]) if isinstance(s, str) and isinstance(g, str) and not s.startswith("DUMMY")}
+        except Exception as e:
+            err = e
+    raise RuntimeError(err)
+
+
+def prices(symbols):
+    import yfinance as yf
+    got, todo = {}, list(symbols)
+    for attempt in range(3):
+        for i in range(0, len(todo), 100):
+            df = yf.download(todo[i:i + 100], period="1y", interval="1d", auto_adjust=True, progress=False, threads=4)
+            if df is None or df.empty:
+                continue
+            close = df["Close"]
+            if isinstance(close, pd.Series):
+                close = close.to_frame(todo[i])
+            for s in close.columns:
+                c = close[s].dropna()
+                if len(c) > 1:
+                    got[s] = c
+            time.sleep(1)
+        todo = [s for s in symbols if s not in got]
+        if len(todo) < 0.05 * len(symbols):
+            break
+        time.sleep(15)
+    return got
+
+
+def analyse(members, px, old):
+    if len(px) < 0.7 * len(members):
+        raise RuntimeError(f"prices for only {len(px)} of {len(members)} stocks")
+    session = pd.Series([c.index[-1] for c in px.values()]).mode()[0]
+    rows = []
+    for s, c in px.items():
+        c = c[c.index <= session]
+        if s not in members or len(c) <= BARS["m6"] or (session - c.index[-1]).days > 5:
+            continue
+        last = float(c.iloc[-1])
+        rows.append({"s": s.replace(".NS", ""), "g": members[s], "hi": last / float(c.max()) * 100 - 100,
+                     "a50": last > float(c.tail(50).mean()), **{k: last / float(c.iloc[-1 - n]) * 100 - 100 for k, n in BARS.items()}})
+    d = pd.DataFrame(rows)
+    groups = []
+    for name, m in d.groupby("g"):
+        if len(m) < MIN_STOCKS:
+            continue
+        best = m[(m.hi >= -15) & (m.m3 > 0)].sort_values("m3", ascending=False).head(4)
+        groups.append({"name": name, "n": len(m), "above50": round(100 * m.a50.mean()), **{k: round(float(m[k].median()), 2) for k in BARS},
+                       "stocks": [{"s": r.s, "m3": round(r.m3, 1), "hi": round(r.hi, 1)} for r in best.itertuples()]})
+    if len(groups) < 8:
+        raise RuntimeError(f"only {len(groups)} groups")
+    top = min(10, max(3, round(len(groups) / 6)))
+    for k in LISTS:
+        for i, g in enumerate(sorted(groups, key=lambda g: -g[k]), 1):
+            g["r_" + k] = i
+    day = session.strftime("%Y-%m-%d")
+    prev = old.get("previous", []) if old.get("session") == day else [g["name"] for g in old.get("leaders", [])]
+    lead = []
+    for g in groups:
+        hits = [k for k in LISTS if g["r_" + k] <= top and g[k] > 0]
+        if len(hits) >= MIN_LISTS:
+            lead.append({**g, "lists": len(hits), "score": sum(g["r_" + k] for k in LISTS), "new": bool(prev) and g["name"] not in prev, "cooling": "m1" not in hits})
+    lead.sort(key=lambda g: (-g["lists"], g["score"]))
+    names = {g["name"] for g in lead}
+    early = sorted((g for g in groups if g["r_m1"] <= top and g["m1"] > 0 and g["name"] not in names), key=lambda g: g["r_m1"])
+    return {"session": day, "total": len(groups), "stocks_used": len(d), "top_n": top, "min_lists": MIN_LISTS, "leaders": lead,
+            "emerging": [g["name"] for g in early], "dropped": [n for n in prev if n not in names], "previous": prev}
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+
+
+def main():
+    data, cache, ok = load(OUT), load(CACHE), 0
+    data = data if "markets" in data else {"markets": {}}
+    for mk, fn, least in (("US", members_us, 1200), ("IN", members_in, 400)):
+        try:
+            try:
+                m = fn()
+                if len(m) < least:
+                    raise RuntimeError(f"only {len(m)} companies listed")
+                cache[mk] = m
+            except Exception as e:
+                if mk not in cache:
+                    raise
+                print(f"{mk}: company list unavailable, using the saved one ({e})")
+                m = cache[mk]
+            r = analyse(m, prices(list(m)), data["markets"].get(mk, {}))
+            data["markets"][mk] = r
+            ok += 1
+            print(f"{mk} {r['session']}: {r['stocks_used']} stocks, {r['total']} groups. Leading: " + (", ".join(g["name"] for g in r["leaders"]) or "none"))
+        except Exception as e:
+            print(f"::warning::{mk} not updated: {e}")
+    if not ok:
+        sys.exit("Neither market could be updated. The old data was kept.")
+    save(CACHE, cache)
+    save(OUT, data)
+
+
+if __name__ == "__main__":
+    main()

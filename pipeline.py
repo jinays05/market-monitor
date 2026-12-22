@@ -355,10 +355,12 @@ def analyze(mkt, phase, u, px, demo, now_utc):
         gcomp = min((row["gap"] / max(row["adr"], 1)) / 4, 1) * 30
         vcomp = min(row["volx"] / 10, 1) * 25
         rng_ = max(H[sym].values[pos] - lows[pos], 1e-9)
-        hq = np.mean([(closes[i] - lows[pos]) / rng_ for i in range(pos + 1, len(C))]) if k else hold[sym].values[pos]
-        hcomp = float(np.clip(hq, 0, 1.2)) / 1.2 * 25
-        ext = (closes[-1] / e20[-1] - 1) * 100
+        hq = np.nanmean([(closes[i] - lows[pos]) / rng_ for i in range(pos + 1, len(C))]) if k else hold[sym].values[pos]
+        hcomp = float(np.clip(np.nan_to_num(hq, nan=0.5), 0, 1.2)) / 1.2 * 25
+        ext = np.nan_to_num((closes[-1] / e20[-1] - 1) * 100, nan=0.0)
         rcomp = float(np.clip(1 - max(ext - 15, 0) / 25, 0, 1)) * 20
+        gcomp, vcomp = np.nan_to_num(gcomp), np.nan_to_num(vcomp)
+        if not np.isfinite(closes[-1]): continue                   # no usable latest close for this stock
         score = int(round(gcomp + vcomp + hcomp + rcomp))
         row["grade"] = ("A" if score >= 80 else "B" if score >= 65 else "C") + str(score)
         row["ema20"] = e20[-1]; row["ext"] = ext

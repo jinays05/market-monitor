@@ -1,2 +1,29 @@
-<div id="leading-groups"></div>
-<script src="leading-groups.js" data-src="data/leading_groups.json" defer></script>
+name: Leading groups
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '47 21 * * 1-5'   # weekdays, after the US and India close
+permissions:
+  contents: write
+concurrency: leading-groups
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet yfinance pandas lxml
+      - name: Find leading groups
+        run: python scripts/leading_groups.py
+      - name: Save if changed
+        run: |
+          git add data/leading_groups.json data/group_members.json
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update leading groups"
+          git pull --rebase
+          git push

@@ -64,41 +64,41 @@ def load_universe(mkt, demo):
 
 
 def load_prices(tickers, period="15mo"):
-    import yfinance as yf
-    out = {k: [] for k in ("Open", "High", "Low", "Close", "Volume")}
-    for i in range(0, len(tickers), 200):
-        chunk = tickers[i:i + 200]
-        d = None
-        for _ in range(2):
-            try:
-                d = yf.download(chunk + ([] if len(chunk) > 1 else ["SPY"]), period=period, interval="1d",
-                                auto_adjust=True, group_by="column", threads=True, progress=False)
-                if d is not None and len(d):
-                    break
-            except Exception as e:
-                print(f"[warn] download retry: {e}", file=sys.stderr)
+    """Download daily bars in small chunks, then retry whatever Yahoo dropped (rate limits are common from CI IPs)."""
+    import yfinance as yf, time
+    cols = ("Open", "High", "Low", "Close", "Volume")
+    store = {k: {} for k in cols}
+
+    def grab(chunk, threads):
+        try:
+            d = yf.download(chunk if len(chunk) > 1 else chunk + ["SPY"], period=period, interval="1d",
+                            auto_adjust=True, group_by="column", threads=threads, progress=False)
+        except Exception as e:
+            print(f"[warn] download error: {e}", file=sys.stderr); return
         if d is None or not len(d):
-            continue
-        for k in out:
-            out[k].append(d[k])
-    res = {k: pd.concat(v, axis=1) for k, v in out.items() if v}
-    if res:
-        have = res["Close"].dropna(axis=1, how="all").columns
-        missing = [t for t in tickers if t not in have]
-        if missing and len(missing) <= 150:
-            print(f"[info] retrying {len(missing)} tickers sequentially", file=sys.stderr)
-            for t in missing:
-                try:
-                    d = yf.download(t, period=period, interval="1d", auto_adjust=True, group_by="column",
-                                    threads=False, progress=False)
-                    if d is not None and len(d):
-                        for k in res:
-                            col = d[k].iloc[:, 0] if hasattr(d[k], "columns") else d[k]
-                            res[k][t] = col
-                except Exception as e:
-                    print(f"[warn] retry {t}: {e}", file=sys.stderr)
+            return
+        for sym in chunk:
+            try:
+                if d["Close"][sym].dropna().empty: continue
+                for k in cols: store[k][sym] = d[k][sym]
+            except Exception:
+                continue
+
+    for i in range(0, len(tickers), 100):
+        grab(tickers[i:i + 100], 4)
+        time.sleep(1.0)
+    for attempt in range(3):
+        missing = [t for t in tickers if t not in store["Close"]]
+        if not missing or len(missing) > 600:
+            break
+        print(f"[info] retry round {attempt + 1}: {len(missing)} tickers missing", file=sys.stderr)
+        time.sleep(5 + 10 * attempt)
+        for i in range(0, len(missing), 50):
+            grab(missing[i:i + 50], False)
+            time.sleep(1.5)
+    print(f"[info] downloaded {len(store['Close'])} of {len(tickers)} tickers", file=sys.stderr)
+    res = {k: pd.DataFrame(store[k]) for k in cols}
     for k in res:
-        res[k] = res[k].loc[:, ~res[k].columns.duplicated()]
         res[k].index = pd.to_datetime(res[k].index).tz_localize(None).normalize()
     return res
 
@@ -209,7 +209,8 @@ def analyze(mkt, phase, u, px, demo, now_utc):
     warnings = []
 
     # drop partial trailing rows that are all-NaN
-    for k in px: px[k] = px[k].dropna(how="all")
+    _idx = px["Close"].dropna(how="all").index           # one common set of dates for every price table
+    for k in px: px[k] = px[k].reindex(_idx)
     dates = px["Close"].index
     last = dates[-1]
     o, c_ = cfg["open"], cfg["close"]
@@ -224,6 +225,13 @@ def analyze(mkt, phase, u, px, demo, now_utc):
         dates = px["Close"].index; last = dates[-1]; live = False
 
     stock_cols = [t for t in u.symbol if t in px["Close"].columns]
+    got = len(stock_cols) / max(len(u), 1)
+    if got < 0.7:       # refuse to publish a dashboard built on a failed download
+        raise RuntimeError(f"only {len(stock_cols)} of {len(u)} tickers downloaded ({got:.0%}); keeping previous data")
+    if len(px["Close"]) > 1 and px["Close"][stock_cols].iloc[-1].notna().mean() < 0.5:
+        print("[warn] latest bar is mostly empty (day not fully posted); using the previous session", file=sys.stderr)
+        for k in px: px[k] = px[k].iloc[:-1]
+        dates = px["Close"].index; last = dates[-1]; live = False; frac = 1.0
     C, O, H, L, V = (px[k][stock_cols] for k in ("Close", "Open", "High", "Low", "Volume"))
     V = V.astype(float)
     Vadj = V.copy()
@@ -231,6 +239,12 @@ def analyze(mkt, phase, u, px, demo, now_utc):
     dv20 = (C * V).iloc[-21:-1].mean()
     keep = [t for t in stock_cols if C[t].iloc[-1] >= cfg["min_px"] and dv20.get(t, 0) >= cfg["min_dv"]
             and C[t].notna().sum() >= 60]
+    if len(keep) < 0.35 * len(stock_cols):      # a normal run keeps ~90%; explain exactly why it didn't
+        lastc = C.iloc[-1]
+        why = dict(no_last_close=int(lastc.isna().sum()), price_below_min=int((lastc < cfg["min_px"]).sum()),
+                   low_dollar_volume=int((dv20 < cfg["min_dv"]).sum()), short_history=int((C.notna().sum() < 60).sum()),
+                   last_bar=str(C.index[-1].date()), rows=len(C))
+        raise RuntimeError(f"only {len(keep)} of {len(stock_cols)} downloaded stocks passed the liquidity filter {why}; keeping previous data")
     C, O, H, L, V, Vadj = (x[keep] for x in (C, O, H, L, V, Vadj))
     uni = u.set_index("symbol").loc[keep]
     N = len(keep)

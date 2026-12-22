@@ -44,6 +44,9 @@ ul.why{margin:6px 0 0;padding-left:18px}
 .tag{font-size:11px;padding:1px 6px;border-radius:5px;background:var(--line);color:var(--txt);margin-right:4px}
 .banner{background:#4a3b0f;color:#ffe08a;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px}
 svg{display:block;width:100%;height:auto}
+.sel{margin:0 5px 0 0;vertical-align:-1px;cursor:pointer;accent-color:var(--acc)}
+#selbar{position:sticky;bottom:0;z-index:20;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-top:14px;box-shadow:0 -4px 14px rgba(0,0,0,.25)}
+#selcsv{flex:1;min-width:180px;font:inherit;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
 .tk{cursor:pointer;border-bottom:1px dotted var(--mut)}.tk:hover,.tk:focus{color:var(--acc);outline:none}
 #tvm{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;z-index:50;align-items:center;justify-content:center;padding:16px}
 #tvm.on{display:flex}
@@ -69,6 +72,7 @@ details summary{cursor:pointer;color:var(--mut)}
   </div>
 </header>
 <div id="app"></div>
+<div id="selbar"><b id="selcnt">0 selected</b><input id="selcsv" readonly placeholder="Tick stocks to build a comma-separated list" aria-label="Selected tickers"><button id="selcopy">Copy</button><button id="seladdsip">+ All SIP</button><button id="seladdep">+ All EP</button><button id="selclr">Clear</button></div>
 <p class="mut sm" id="foot"></p>
 </div>
 <div id="tvm" role="dialog" aria-modal="true" aria-label="TradingView chart"><div class="box"><div class="bar"><b id="tvt"></b><span class="mut sm" id="tvmsg"></span><span class="sp"></span><a id="tvl" target="_blank" rel="noopener" class="sm">Open on TradingView ↗</a><button id="tvx">Close</button></div><div id="tvbox"></div></div></div>
@@ -162,7 +166,7 @@ function render(){
     h+=`</div>`}
 
   // breadth
-  h+=`<div class="row"><h2 style="margin-right:auto">Market breadth</h2><span class="tabs"><button data-s="5" aria-pressed="${span===5}">5 sessions</button><button data-s="20" aria-pressed="${span===20}">20 sessions</button></span></div><div class="grid">`;
+  h+=`<div class="row"><h2 style="margin-right:auto">Market breadth</h2><span class="tabs"><button data-span="5" aria-pressed="${span===5}">5 sessions</button><button data-span="20" aria-pressed="${span===20}">20 sessions</button></span></div><div class="grid">`;
   BR.forEach(([k,t,d,ref])=>{const v=m.breadth.series[k].slice(-span),l=m.breadth.dates.slice(-span);
     h+=`<div class="card"><h3>${t}</h3>${bars(v,l,{title:t,d,ref})}</div>`});
   h+=`</div>`;
@@ -209,14 +213,16 @@ function render(){
   h+=`<h2>History</h2><div id="hist"><span class="mut sm">Loading…</span></div>`;
   app.innerHTML=h;
   loadHistory();
+  updBar();
   document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{tf=b.dataset.tf;render()});
-  document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{span=+b.dataset.s;render()});
+  document.querySelectorAll('[data-span]').forEach(b=>b.onclick=()=>{span=+b.dataset.span;render()});
   tick();
 }
 
 
 // ---- click a ticker -> TradingView chart (free embeddable Advanced Chart widget; falls back to a link)
-const tk=s=>`<b class="tk" data-s="${esc(s)}" role="button" tabindex="0" title="Open TradingView chart">${esc(s)}</b>`;
+const SEL=new Set();
+const tk=s=>`<input type="checkbox" class="sel" data-s="${esc(s)}" ${SEL.has(cur+':'+s)?'checked':''} aria-label="Select ${esc(s)}"><b class="tk" data-s="${esc(s)}" role="button" tabindex="0" title="Open TradingView chart">${esc(s)}</b>`;
 function tvSymbol(s){return cur==='IN'?'NSE:'+s:s.replace(/-/g,'.')}
 let tvLoad=null;
 function loadTV(){if(window.TradingView)return Promise.resolve();
@@ -235,6 +241,21 @@ function closeTV(){$('#tvm').classList.remove('on');$('#tvbox').innerHTML=''}
 document.addEventListener('click',e=>{const t=e.target.closest('.tk');if(t)openTV(t.dataset.s);else if(e.target.id==='tvm')closeTV()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTV();if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('tk')){e.preventDefault();openTV(e.target.dataset.s)}});
 $('#tvx').onclick=closeTV;
+
+
+// ---- selection -> comma-separated list (e.g. to paste/import into a TradingView watchlist)
+function selList(){return [...SEL].filter(k=>k.startsWith(cur+':')).map(k=>tvSymbol(k.slice(cur.length+1)))}
+function updBar(){const l=selList();$('#selcnt').textContent=l.length+' selected';$('#selcsv').value=l.join(',')}
+function sync(){document.querySelectorAll('.sel').forEach(c=>c.checked=SEL.has(cur+':'+c.dataset.s))}
+document.addEventListener('change',e=>{const c=e.target;if(!c.classList||!c.classList.contains('sel'))return;
+  const k=cur+':'+c.dataset.s;c.checked?SEL.add(k):SEL.delete(k);sync();updBar()});
+const addAll=a=>{a.forEach(s=>SEL.add(cur+':'+s));sync();updBar()};
+$('#seladdsip').onclick=()=>{const m=DB[cur];if(m)addAll([...m.sip.new,...m.sip.active].map(r=>r.sym))};
+$('#seladdep').onclick=()=>{const m=DB[cur];if(m)addAll(m.ep.filter(r=>r.status==='confirmed').map(r=>r.sym))};
+$('#selclr').onclick=()=>{[...SEL].filter(k=>k.startsWith(cur+':')).forEach(k=>SEL.delete(k));sync();updBar()};
+$('#selcopy').onclick=async()=>{const v=$('#selcsv').value;if(!v)return;const b=$('#selcopy');
+  try{await navigator.clipboard.writeText(v)}catch(e){$('#selcsv').select();document.execCommand('copy')}
+  b.textContent='Copied ✓';setTimeout(()=>b.textContent='Copy',1500)};
 
 // ---- history browser (reads data/history/*.json produced by after-close runs)
 let HIDX={},HSEL={};

@@ -47,6 +47,11 @@ svg{display:block;width:100%;height:auto}
 .sel{margin:0 5px 0 0;vertical-align:-1px;cursor:pointer;accent-color:var(--acc)}
 #selbar{position:sticky;bottom:0;z-index:20;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-top:14px;box-shadow:0 -4px 14px rgba(0,0,0,.25)}
 #selcsv{flex:1;min-width:180px;font:inherit;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+th.sortable{cursor:pointer;user-select:none}th.sortable:hover{color:var(--hi)}
+th.asc::after{content:" ▲";font-size:9px}th.desc::after{content:" ▼";font-size:9px}
+.tbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 6px}
+.tbar input,.tbar select,.row select{font:inherit;font-size:12px;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:3px 7px}
+.tbar input{min-width:170px}
 .tk{cursor:pointer;border-bottom:1px dotted var(--mut)}.tk:hover,.tk:focus{color:var(--acc);outline:none}
 #tvm{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;z-index:50;align-items:center;justify-content:center;padding:16px}
 #tvm.on{display:flex}
@@ -134,7 +139,7 @@ function mini(s,c){
 const BR=[['nhnl','Net new 52w highs − lows',0,null],['up4','Stocks up ≥4% (rising vol)',0,null],['dn4','Stocks down ≥4% (rising vol)',0,null],
 ['p50','% above 50DMA',0,50],['p200','% above 200DMA',0,50],['adv','Advance % (adv ÷ adv+dec)',0,50],
 ['udv','Up-volume share %',0,50],['ew','Equal-weight gap, 5d (pts)',1,null]];
-let span=20,tf='all';
+let span=20,tf='all',wf='all',ws='default';
 
 function render(){
   const m=DB[cur];const app=$('#app');
@@ -149,7 +154,7 @@ function render(){
   if(m.demo)h+=`<div class="banner">⚠ Demo mode: synthetic data for layout testing. Not real prices.</div>`;
   h+=`<div class="card"><div class="row"><div class="status"><span class="dot ${stCls}"></span><strong>${esc(m.name)}</strong><span class="mut">session ${esc(m.session)} · ${stTxt}</span></div><div class="sp"></div>
   <div class="phases">${sc.labels.map((l,i)=>`<span class="${i===PH[m.phase]?'on':''}" title="${sc.t[i]} ${sc.tz}">${l}</span>`).join('')}</div></div>
-  <div class="mut sm" style="margin-top:6px">Updated <b id="ago"></b> · ${esc(m.asof_local)} · schedule (Mon–Fri): ${sc.t.join(' · ')} ${sc.tz} · universe ${m.universe} liquid stocks</div></div>`;
+  <div class="mut sm" style="margin-top:6px">Updated <b id="ago"></b> · ${esc(m.asof_local)} · <span id="arf"></span> · schedule (Mon–Fri): ${sc.t.join(' · ')} ${sc.tz} · universe ${m.universe} liquid stocks</div></div>`;
 
   // regime
   const R=m.regime;
@@ -181,7 +186,7 @@ function render(){
    <div class="mut sm">Leaders: top 5-day gainers in each group (ADR ≥ 4% when available). Candles with EMA10 (blue) and EMA20 (amber).</div>`;
 
   // movers
-  h+=`<h2>Biggest movers today</h2><div class="g2">${[['Gainers',m.movers.up],['Decliners',m.movers.dn]].map(([t,a])=>`<div class="card"><h3>${t}</h3><table>${a.map(r=>`<tr><td>${tk(r.sym)} <span class="mut sm">${esc(r.group)}</span></td><td class="n">${px(m,r.px)}</td><td class="n">${pc(r.d1)}</td></tr>`).join('')}</table></div>`).join('')}</div>`;
+  h+=`<h2>Biggest movers today</h2><div class="g2">${[['Gainers',m.movers.up],['Decliners',m.movers.dn]].map(([t,a])=>`<div class="card"><h3>${t}</h3><table><tr><th>Stock</th><th class="n">Price</th><th class="n">Today</th></tr>${a.map(r=>`<tr><td>${tk(r.sym)} <span class="mut sm">${esc(r.group)}</span></td><td class="n">${px(m,r.px)}</td><td class="n">${pc(r.d1)}</td></tr>`).join('')}</table></div>`).join('')}</div>`;
 
   // SIP
   const sipRow=r=>`<tr><td>${tk(r.sym)}<div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(m,r.px)}</td><td class="n">${pc(r.d1)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td class="n">${f(r.adr)}%</td><td class="n">${r.day===0?'<b>new</b>':`day ${r.day}/5`}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`;
@@ -200,20 +205,25 @@ function render(){
     const rows=(a)=>a.map(r=>`<tr><td>${tk(r.sym)}<div class="mut sm">${esc(r.group)}</div></td><td>${esc(r.trig_date)}</td><td>${esc(r.grade)}</td><td>${lab[r.status]||r.status}${r.status==='sip'||r.status==='confirmed'?' · day '+r.day:''}</td><td class="n">${pc(r.ret_now)}</td><td class="n">${pc(r.max_gain)}</td><td class="n">${pc(r.max_dd)}</td><td class="sm">${r.end_date?esc(r.end_date)+'<div class="mut">'+esc(r.reason||'')+'</div>':''}</td><td>${cat(r)}</td></tr>`).join('');
     const head='<tr><th>Stock</th><th>Trigger</th><th>Grade</th><th>Status</th><th class="n">Return</th><th class="n">Max gain</th><th class="n">Max DD</th><th>Ended</th><th style="min-width:220px">Catalyst</th></tr>';
     const closed=T.closed.filter(r=>tf==='all'||r.status===tf);
-    h+=`<h2>Setup tracker — ${T.days}-session outcomes</h2><div class="card scroll"><h3>Scorecard by grade (closed setups)</h3><table><tr><th>Grade</th><th class="n">Closed</th><th class="n">Held ${T.days}d</th><th class="n">Hit rate</th><th class="n">Failed</th><th class="n">Broke</th><th class="n">Avg return at close</th><th class="n">Avg max gain</th><th class="n">Avg max DD</th><th class="n">Still active</th></tr>${['A','B','C','All'].map(sr).join('')}</table>
+    h+=`<h2>Setup tracker — ${T.days}-session outcomes</h2><div class="card scroll"><h3>Scorecard by grade (closed setups)</h3><table class="ns"><tr><th>Grade</th><th class="n">Closed</th><th class="n">Held ${T.days}d</th><th class="n">Hit rate</th><th class="n">Failed</th><th class="n">Broke</th><th class="n">Avg return at close</th><th class="n">Avg max gain</th><th class="n">Avg max DD</th><th class="n">Still active</th></tr>${['A','B','C','All'].map(sr).join('')}</table>
     <div class="mut sm" style="margin-top:6px">Failed = closed below trigger-day low. Broke = closed below 20-day EMA after day 5. Completed = held ${T.days} sessions. Grade is fixed from the first 5 sessions (no look-ahead). Needs 20+ closed setups to mean much.</div></div>
     <div class="card scroll" style="margin-top:10px"><h3>Active (${T.active.length})</h3>${T.active.length?`<table>${head}${rows(T.active)}</table>`:'<span class="mut sm">None</span>'}</div>
     <div class="card scroll" style="margin-top:10px"><div class="row"><h3 style="margin:0">Closed (latest ${T.closed.length})</h3><span class="sp"></span><span class="tabs">${['all','completed','broke','failed'].map(k=>`<button data-tf="${k}" aria-pressed="${tf===k}">${k==='all'?'All':lab[k]}</button>`).join('')}</span></div>${closed.length?`<table style="margin-top:6px">${head}${rows(closed)}</table>`:'<div class="mut sm" style="margin-top:6px">None</div>'}</div>`}
 
   // watchlist
-  h+=`<h2>Watchlist</h2><div class="grid">${m.watch.map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${tk(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}</div>
+  const gv=r=>r.grade?+r.grade.slice(1):-1;
+  let wl=m.watch.filter(r=>wf==='all'||r.status===wf);
+  if(ws==='today')wl=[...wl].sort((a,b)=>b.d1-a.d1);else if(ws==='grade')wl=[...wl].sort((a,b)=>gv(b)-gv(a));else if(ws==='adr')wl=[...wl].sort((a,b)=>b.adr-a.adr);
+  h+=`<div class="row"><h2 style="margin-right:auto">Watchlist (${wl.length})</h2><label class="mut sm">Show <select id="wf">${[['all','All'],['sip','SIP'],['confirmed','Confirmed EP'],['mover','Big movers']].map(([v,l])=>`<option value="${v}" ${wf===v?'selected':''}>${l}</option>`).join('')}</select></label><label class="mut sm">Sort <select id="ws">${[['default','Default'],['today','Today %'],['grade','Grade'],['adr','ADR']].map(([v,l])=>`<option value="${v}" ${ws===v?'selected':''}>${l}</option>`).join('')}</select></label></div><div class="grid">${wl.map(r=>`<div class="card"><div class="row"><h3 style="margin:0">${tk(r.sym)} · ${px(m,r.px)}</h3><span class="sp"></span>${pc(r.d1)}</div>
    <div class="mut sm">${r.status==='mover'?'Big mover — no trigger yet':r.status==='sip'?(r.day===0?'SIP · new today':`SIP · day ${r.day} of 5`):'Confirmed EP'} · ${esc(r.group)}${r.trig_date?` · trigger ${esc(r.trig_date)} ${px(m,r.trig_px)}, pre-catalyst ${px(m,r.precat)}`:''} · ADR ${f(r.adr)}%</div>${r.news?`<div style="margin:4px 0">${cat(r)}</div>`:''}${mini(r.spark)}</div>`).join('')}</div>
    <div class="mut sm">Daily candles (green up, red down) · blue = EMA10 · amber = EMA20 · shaded column = trigger day.</div>`;
 
   h+=`<h2>History</h2><div id="hist"><span class="mut sm">Loading…</span></div>`;
   app.innerHTML=h;
+  enhance(app);
   loadHistory();
   updBar();
+  if($('#wf')){$('#wf').onchange=e=>{wf=e.target.value;render()};$('#ws').onchange=e=>{ws=e.target.value;render()}}
   document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{tf=b.dataset.tf;render()});
   document.querySelectorAll('[data-span]').forEach(b=>b.onclick=()=>{span=+b.dataset.span;render()});
   tick();
@@ -242,6 +252,54 @@ document.addEventListener('click',e=>{const t=e.target.closest('.tk');if(t)openT
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeTV();if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('tk')){e.preventDefault();openTV(e.target.dataset.s)}});
 $('#tvx').onclick=closeTV;
 
+
+
+// ---- sortable + filterable tables (click a header to sort; box/selects filter)
+const SORT={},FILT={};
+function tkey(tb){let n=tb.closest('.card')||tb,root=document.querySelector('#app');
+  const h3=(n.querySelector('h3')||{}).textContent||'';
+  while(n.parentElement&&n.parentElement!==root&&n.parentElement.id!=='hbody')n=n.parentElement;
+  let x=n.previousElementSibling,h2='';
+  while(x){const e=x.tagName==='H2'?x:x.querySelector&&x.querySelector('h2');if(e){h2=e.textContent;break}x=x.previousElementSibling}
+  return h2.replace(/\(\d+\)/,'').trim()+'|'+h3.replace(/\(.*\)/,'').trim()}
+const numCol=th=>th.classList.contains('n')||/^(Grade|Stage)$/.test(th.textContent.trim());
+function cval(td,num){if(!td)return num?-1:'';
+  if(!num)return ((td.querySelector('.tk')||td).textContent||'').trim().toLowerCase();
+  const m=td.textContent.replace(/,/g,'').match(/[-+]?\d+(\.\d+)?/);return m?parseFloat(m[0]):-1}
+function enhance(root){
+  root.querySelectorAll('table:not(.ns)').forEach(tb=>{
+    if(tb._e)return;const rows0=[...tb.querySelectorAll('tr')];const hr=rows0[0];
+    if(!hr||!hr.querySelector('th')||rows0.length<3)return;tb._e=true;
+    const key=tb._k=tkey(tb),ths=[...hr.children],rows=rows0.slice(1);
+    rows.forEach((r,i)=>r.dataset.i=i);
+    const gi=ths.findIndex(h=>h.textContent.trim()==='Grade');
+    const groups=[...new Set(rows.map(r=>((r.cells[0]||{}).querySelector?r.cells[0].querySelector('.mut'):null)).filter(Boolean).map(e=>e.textContent.trim()))].sort();
+    const F=FILT[key]||(FILT[key]={q:'',g:'',gr:''});
+    const bar=document.createElement('div');bar.className='tbar';
+    bar.innerHTML=`<input type="search" placeholder="Filter rows…" value="${esc(F.q)}" aria-label="Filter rows">`
+     +(groups.length>1?`<select class="fg"><option value="">All groups</option>${groups.map(g=>`<option ${F.g===g?'selected':''}>${esc(g)}</option>`).join('')}</select>`:'')
+     +(gi>=0?`<select class="fr">${[['','Any grade'],['A','A only'],['AB','A or B']].map(([v,l])=>`<option value="${v}" ${F.gr===v?'selected':''}>${l}</option>`).join('')}</select>`:'')
+     +`<span class="mut sm cnt"></span>`;
+    if(rows.length<5)bar.style.display='none';
+    tb.parentNode.insertBefore(bar,tb);
+    const run=()=>{const q=F.q.toLowerCase();let n=0;
+      rows.forEach(r=>{let ok=!q||r.textContent.toLowerCase().includes(q);
+        if(ok&&F.g){const e=r.cells[0]&&r.cells[0].querySelector('.mut');ok=!!e&&e.textContent.trim()===F.g}
+        if(ok&&F.gr&&gi>=0){const c=(r.cells[gi].textContent.trim()[0]||'');ok=F.gr.includes(c)}
+        r.style.display=ok?'':'none';if(ok)n++});
+      bar.querySelector('.cnt').textContent=n===rows.length?rows.length+' rows':n+' of '+rows.length}
+    const sortNow=()=>{const s=SORT[key];ths.forEach((h,i)=>{h.classList.toggle('asc',!!s&&s.c===i&&s.d===1);h.classList.toggle('desc',!!s&&s.c===i&&s.d===-1)});
+      const num=s?numCol(ths[s.c]):false;
+      rows.sort((a,b)=>{if(!s)return a.dataset.i-b.dataset.i;const x=cval(a.cells[s.c],num),y=cval(b.cells[s.c],num);
+        return (x<y?-1:x>y?1:a.dataset.i-b.dataset.i)*s.d});
+      rows.forEach(r=>tb.tBodies[0].appendChild(r))};
+    ths.forEach((h,i)=>{h.classList.add('sortable');h.onclick=()=>{const s=SORT[key],num=numCol(h);
+      if(!s||s.c!==i)SORT[key]={c:i,d:num?-1:1};else if((s.d===-1&&num)||(s.d===1&&!num))SORT[key]={c:i,d:-s.d};else delete SORT[key];
+      sortNow()}});
+    bar.querySelector('input').oninput=e=>{F.q=e.target.value;run()};
+    const fg=bar.querySelector('.fg');if(fg)fg.onchange=e=>{F.g=e.target.value;run()};
+    const fr=bar.querySelector('.fr');if(fr)fr.onchange=e=>{F.gr=e.target.value;run()};
+    sortNow();run()})}
 
 // ---- selection -> comma-separated list (e.g. to paste/import into a TradingView watchlist)
 function selList(){return [...SEL].filter(k=>k.startsWith(cur+':')).map(k=>tvSymbol(k.slice(cur.length+1)))}
@@ -278,17 +336,26 @@ async function showDay(m,d){
     <div class="sm" style="margin-top:6px"><b>Leading groups:</b> ${x.groups.map(g=>`${esc(g.group)} ${pc(g.r5)}`).join(' · ')}</div></div>
     <div class="card scroll" style="margin-top:8px"><h3>SIP that day</h3>${x.sip.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Gap</th><th class="n">Vol×</th><th>Stage</th><th>Grade</th><th>News</th></tr>${x.sip.map(r=>`<tr><td>${tk(r.sym)}<div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">+${f(r.gap)}%</td><td class="n">${f(r.volx,1)}×</td><td>${r.day===0?'new':'day '+r.day+'/5'}</td><td>${esc(r.grade)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>
     <div class="card scroll" style="margin-top:8px"><h3>Confirmed EP tracked that day</h3>${x.ep.length?`<table><tr><th>Stock</th><th class="n">Price</th><th class="n">Day</th><th>Confirmed</th><th>Grade</th><th>Status</th><th>News</th></tr>${x.ep.map(r=>`<tr><td>${tk(r.sym)}<div class="mut sm">${esc(r.group)}</div></td><td class="n">${px(mm,r.px)}</td><td class="n">${r.day}</td><td>${esc(r.confirmed)}</td><td>${esc(r.grade)}</td><td>${esc(r.status)}</td><td>${cat(r)}</td></tr>`).join('')}</table>`:'<span class="mut sm">None</span>'}</div>`}
-  catch(e){el.innerHTML='<span class="err sm">Could not load that session.</span>'}}
+  catch(e){el.innerHTML='<span class="err sm">Could not load that session.</span>'}
+  enhance(el);sync()}
 function tick(){const m=DB[cur];const e=$('#ago');if(!m||!e)return;
+  const a=$('#arf');if(a)a.textContent=isOpen(cur)?'auto-refresh every 30 min (market open)':'auto-refresh paused (market closed)';
   const mins=Math.max(0,Math.round((Date.now()-Date.parse(m.asof_utc))/60000));
   e.textContent=mins<60?mins+' min ago':(mins/60).toFixed(1)+' h ago'}
 setInterval(tick,30000);
 
-async function refresh(){ // pick up new data without reloading the page
+// ---- auto-refresh: every 30 min, only while that market is open (Mon-Fri)
+const MH={US:{tz:'America/New_York',o:570,c:960},IN:{tz:'Asia/Kolkata',o:555,c:930}};  // minutes after midnight, local exchange time
+function isOpen(k){const z=MH[k];if(!z)return false;
+  const p=new Intl.DateTimeFormat('en-US',{timeZone:z.tz,weekday:'short',hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(new Date());
+  const g=n=>p.find(x=>x.type===n).value,wd=g('weekday');if(wd==='Sat'||wd==='Sun')return false;
+  const m=(+g('hour'))*60+(+g('minute'));return m>=z.o&&m<z.c}
+async function refresh(force){ // pick up new data without reloading the page
   for(const k of Object.keys(DB)){
+    if(!force&&!isOpen(k))continue;
     try{const r=await fetch(`data/${k}.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)continue;
       const j=await r.json();if(j.asof_utc!==DB[k].asof_utc){DB[k]=j;if(k===cur)render()}}catch(e){}}}
-setInterval(refresh,5*60*1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+setInterval(()=>refresh(false),30*60*1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh(true)});
 
 try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;const mk=localStorage.getItem('mkt');if(mk&&DB[mk])cur=mk}catch(e){}
 $('#theme').onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch(e){}};

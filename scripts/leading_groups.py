@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Rank industry groups for the US (S&P 1500) and India (Nifty 500). No paid data.
+"""Rank industry groups for the US (S&P 1500) and India. No paid data.
+
+India comes from NSE directly (nse_leaders.py). If NSE fails, its last result is kept for up to
+5 days, then India falls back to the Yahoo method below.
 
 Company lists: Wikipedia (US, GICS sub-industry) and NSE (India, industry).
 Prices: Yahoo Finance through yfinance.
@@ -9,6 +12,9 @@ If a market fails, its last good data is kept.
 """
 import datetime as dt, io, json, os, sys, time, urllib.request
 import pandas as pd
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import nse_leaders
 
 OUT = os.environ.get("LEADING_GROUPS_OUT", "data/leading_groups.json")
 CACHE = os.path.join(os.path.dirname(OUT) or ".", "group_members.json")
@@ -151,10 +157,21 @@ def main():
                     raise
                 print(f"{mk}: company list unavailable, using the saved one ({e})")
                 m = cache[mk]
-            r = analyse(m, prices(list(m)), data["markets"].get(mk, {}))
+            old = data["markets"].get(mk, {})
+            r = None
+            if mk == "IN":
+                try:
+                    r = nse_leaders.analyse(m, old)
+                except Exception as e:
+                    print(f"::warning::NSE failed: {e}")
+                    if old.get("source") == "NSE" and (dt.date.today() - dt.date.fromisoformat(old["session"])).days <= 5:
+                        print("IN: keeping the last NSE result")
+                        continue
+                    old = {}
+            r = r or analyse(m, prices(list(m)), old)
             data["markets"][mk] = r
             ok += 1
-            print(f"{mk} {r['session']}: {r['stocks_used']} stocks, {r['total']} groups. Leading: " + (", ".join(g["name"] for g in r["leaders"]) or "none"))
+            print(f"{mk} {r['session']} ({r.get('source', 'Yahoo')}): {r['total']} groups. Leading: " + (", ".join(g["name"] for g in r["leaders"]) or "none"))
         except Exception as e:
             print(f"::warning::{mk} not updated: {e}")
     if not ok:

@@ -1,0 +1,375 @@
+{
+ "markets": {
+  "US": {
+   "session": "2026-12-24",
+   "total": 128,
+   "stocks_used": 1492,
+   "top_n": 10,
+   "min_lists": 2,
+   "leaders": [
+    {
+     "name": "Cable & Satellite",
+     "n": 3,
+     "above50": 100,
+     "w1": 7.13,
+     "m1": 21.91,
+     "m3": 31.86,
+     "m6": 21.55,
+     "stocks": [
+      {
+       "s": "VSNT",
+       "m3": 31.9,
+       "hi": -6.1
+      },
+      {
+       "s": "CMCSA",
+       "m3": 26.8,
+       "hi": -12.3
+      }
+     ],
+     "r_m1": 3,
+     "r_m3": 1,
+     "r_m6": 13,
+     "lists": 2,
+     "score": 17,
+     "new": false,
+     "cooling": false
+    },
+    {
+     "name": "Broadcasting",
+     "n": 4,
+     "above50": 100,
+     "w1": 7.98,
+     "m1": 8.95,
+     "m3": 24.38,
+     "m6": 39.18,
+     "stocks": [
+      {
+       "s": "NXST",
+       "m3": 33.8,
+       "hi": -12.8
+      },
+      {
+       "s": "SIRI",
+       "m3": 31.2,
+       "hi": 0.0
+      },
+      {
+       "s": "FOXA",
+       "m3": 17.5,
+       "hi": -1.7
+      },
+      {
+       "s": "FOX",
+       "m3": 17.0,
+       "hi": -1.3
+      }
+     ],
+     "r_m1": 16,
+     "r_m3": 2,
+     "r_m6": 4,
+     "lists": 2,
+     "score": 22,
+     "new": false,
+     "cooling": true
+    },
+    {
+     "name": "Data Processing & Outsourced Services",
+     "n": 7,
+     "above50": 57,
+     "w1": 5.1,
+     "m1": 2.3,
+     "m3": 21.8,
+     "m6": 22.68,
+     "stocks": [
+      {
+       "s": "MBGL",
+       "m3": 43.2,
+       "hi": 0.0
+      },
+      {
+       "s": "G",
+       "m3": 31.5,
+       "hi": -8.3
+      },
+      {
+       "s": "EXLS",
+       "m3": 30.8,
+       "hi": -1.1
+      },
+      {
+       "s": "BR",
+       "m3": 21.8,
+       "hi": -11.0
+      }
+     ],
+     "r_m1": 45,
+     "r_m3": 7,
+     "r_m6": 10,
+     "lists": 2,
+     "score": 62,
+     "new": false,
+     "cooling": true
+    }
+   ],
+   "emerging": [
+    "Alternative Carriers",
+    "Technology Hardware, Storage & Peripherals",
+    "Communications Equipment",
+    "Wireless Telecommunication Services",
+    "Semiconductors",
+    "Heavy Electrical Equipment",
+    "Oil & Gas Drilling",
+    "Electronic Manufacturing Services",
+    "Construction & Engineering"
+   ],
+   "dropped": [
+    "IT Consulting & Other Services"
+   ],
+   "previous": [
+    "Cable & Satellite",
+    "Broadcasting",
+    "IT Consulting & Other Services",
+    "Data Processing & Outsourced Services"
+   ]
+  },
+  "IN": {
+   "source": "NSE",
+   "session": "2026-12-24",
+   "total": 24,
+   "top_n": 5,
+   "min_lists": 2,
+   "bench": {
+    "name": "Nifty 500",
+    "w1": -1.52,
+    "m1": -0.35,
+    "m3": 4.93,
+    "m6": 2.33
+   },
+   "leaders": [
+    {
+     "name": "Nifty Pharma",
+     "w1": 0.79,
+     "m1": 11.27,
+     "m3": 16.46,
+     "m6": 25.81,
+     "r_m1": 1,
+     "r_m3": 2,
+     "r_m6": 1,
+     "n": 20,
+     "lists": 3,
+     "score": 4,
+     "new": false,
+     "cooling": false,
+     "stocks": [
+      {
+       "s": "LAURUSLABS",
+       "m1": 23.0,
+       "m3": 43.9,
+       "hi": 0.0,
+       "e10": 4.6,
+       "e20": 8.1,
+       "e50": 17.7
+      },
+      {
+       "s": "GLENMARK",
+       "m1": 23.9,
+       "m3": 35.5,
+       "hi": -1.1,
+       "e10": 2.5,
+       "e20": 7.0,
+       "e50": 17.0
+      },
+      {
+       "s": "DIVISLAB",
+       "m1": 15.4,
+       "m3": 34.6,
+       "hi": -0.3,
+       "e10": 1.0,
+       "e20": 3.3,
+       "e50": 12.1
+      },
+      {
+       "s": "PPLPHARMA",
+       "m1": 14.5,
+       "m3": 30.3,
+       "hi": -0.9,
+       "e10": 1.3,
+       "e20": 4.1,
+       "e50": 11.3
+      }
+     ],
+     "mine": []
+    },
+    {
+     "name": "Nifty Capital Markets",
+     "w1": -0.03,
+     "m1": 5.77,
+     "m3": 14.6,
+     "m6": 11.29,
+     "r_m1": 3,
+     "r_m3": 3,
+     "r_m6": 3,
+     "n": 15,
+     "lists": 3,
+     "score": 9,
+     "new": false,
+     "cooling": false,
+     "stocks": [
+      {
+       "s": "BSE",
+       "m1": 13.2,
+       "m3": 33.5,
+       "hi": -1.5,
+       "e10": 1.4,
+       "e20": 3.6,
+       "e50": 9.4
+      },
+      {
+       "s": "ANGELONE",
+       "m1": 11.5,
+       "m3": 29.2,
+       "hi": -7.5,
+       "e10": -2.9,
+       "e20": -1.5,
+       "e50": 5.3
+      },
+      {
+       "s": "MOTILALOFS",
+       "m1": 4.4,
+       "m3": 26.2,
+       "hi": -2.1,
+       "e10": -0.1,
+       "e20": 1.9,
+       "e50": 8.5
+      },
+      {
+       "s": "MCX",
+       "m1": 10.0,
+       "m3": 14.9,
+       "hi": -5.0,
+       "e10": -1.9,
+       "e20": -0.7,
+       "e50": 5.2
+      }
+     ],
+     "mine": []
+    },
+    {
+     "name": "Nifty IT",
+     "w1": -2.09,
+     "m1": -0.84,
+     "m3": 11.96,
+     "m6": 14.57,
+     "r_m1": 9,
+     "r_m3": 4,
+     "r_m6": 2,
+     "n": 25,
+     "lists": 2,
+     "score": 15,
+     "new": false,
+     "cooling": true,
+     "stocks": [
+      {
+       "s": "LTTS",
+       "m1": 7.6,
+       "m3": 41.6,
+       "hi": -3.5,
+       "e10": -0.1,
+       "e20": 1.7,
+       "e50": 7.6
+      },
+      {
+       "s": "CYIENT",
+       "m1": 27.0,
+       "m3": 39.4,
+       "hi": -3.2,
+       "e10": 1.2,
+       "e20": 5.7,
+       "e50": 15.7
+      },
+      {
+       "s": "ZENSARTECH",
+       "m1": 3.6,
+       "m3": 29.9,
+       "hi": -9.9,
+       "e10": -1.8,
+       "e20": -1.6,
+       "e50": 2.0
+      },
+      {
+       "s": "BBOX",
+       "m1": 19.6,
+       "m3": 28.5,
+       "hi": -9.2,
+       "e10": -3.8,
+       "e20": -0.5,
+       "e50": 7.4
+      }
+     ],
+     "mine": []
+    },
+    {
+     "name": "Nifty Consumer Services",
+     "w1": -1.82,
+     "m1": 2.76,
+     "m3": 5.61,
+     "m6": 11.08,
+     "r_m1": 5,
+     "r_m3": 7,
+     "r_m6": 5,
+     "n": 23,
+     "lists": 2,
+     "score": 17,
+     "new": false,
+     "cooling": false,
+     "stocks": [
+      {
+       "s": "BLS",
+       "m1": 25.4,
+       "m3": 23.5,
+       "hi": -6.1,
+       "e10": 2.8,
+       "e20": 8.4,
+       "e50": 15.0
+      },
+      {
+       "s": "ETERNAL",
+       "m1": 12.4,
+       "m3": 21.4,
+       "hi": -1.3,
+       "e10": 0.9,
+       "e20": 3.2,
+       "e50": 9.4
+      },
+      {
+       "s": "INDHOTEL",
+       "m1": -2.9,
+       "m3": 20.8,
+       "hi": -4.5,
+       "e10": -1.7,
+       "e20": -1.7,
+       "e50": 2.0
+      },
+      {
+       "s": "ITCHOTELS",
+       "m1": 6.3,
+       "m3": 19.4,
+       "hi": -4.4,
+       "e10": -1.4,
+       "e20": -0.2,
+       "e50": 5.2
+      }
+     ],
+     "mine": []
+    }
+   ],
+   "emerging": [
+    "Nifty India Defence",
+    "Nifty Hospitals"
+   ],
+   "dropped": [],
+   "previous": []
+  }
+ }
+}

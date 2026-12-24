@@ -84,6 +84,8 @@ class Nse(unittest.TestCase):
         out = nl.leaders_in(nl.Mcp(self.url), nl.SECTORS["Nifty India Defence"], DAY)
         self.assertEqual(out[0]["s"], SPLIT)
         self.assertEqual(out[0]["hi"], 0)
+        self.assertEqual(len(out[0]["spark"]["c"]), nl.BARS)
+        self.assertEqual(out[0]["spark"]["c"][-1], out[0]["px"])
         self.assertTrue(0 < out[0]["e10"] < out[0]["e20"] < out[0]["e50"] < 30)
 
     def test_week(self):

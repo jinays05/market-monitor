@@ -103,6 +103,15 @@ def ema(v, n):
     return ema_list(v, n)[-1]
 
 
+def spark(bars):
+    """Candles and EMAs for the page. bars = {date: [open, high, low, close]}; EMAs use all bars, the chart shows the last few."""
+    ds = sorted(bars)
+    o, h, l, c = ([bars[d][i] for d in ds] for i in range(4))
+    cut = lambda v: [round(x, 2) for x in v[-BARS:]]
+    return {"o": cut(o), "h": cut(h), "l": cut(l), "c": cut(c), "e10": cut(ema_list(c, 10)), "e20": cut(ema_list(c, 20)),
+            "t": None, "d0": ds[-BARS:][0], "d1": ds[-1]}
+
+
 def adjust(mcp, s, bars, day):
     """Put bars {date: [o, h, l, c]} on today's share basis using NSE's split and bonus factors."""
     acts = mcp.call("get_corporate_actions", symbol=s, fromDate=min(bars), toDate=day)
@@ -143,14 +152,14 @@ def stock_row(mcp, s, day):
         raise RuntimeError("no price for " + day)
     a = mcp.call("get_stock_history", symbol=s, months=3, endDate=day)
     b = mcp.call("get_stock_history", symbol=s, months=3, endDate=a["next_end_date"])
-    close = adjust(mcp, s, {x["date"]: [x["close"]] for x in b["data"] + a["data"] if x["close"] > 0}, day)
-    v = [close[d][0] for d in sorted(close)]
+    bars = adjust(mcp, s, {**bars_of(b), **bars_of(a)}, day)
+    v = [bars[d][3] for d in sorted(bars)]
     if len(v) < 100:
         raise RuntimeError("under 100 sessions of history")
     last = v[-1]
     off = lambda x: round(100 * last / x - 100, 1)
     return {"s": s, "m1": round(r["m1"]["stock"]["return_pct"], 1), "m3": round(r["m3"]["stock"]["return_pct"], 1),
-            "hi": off(max(v)), "e10": off(ema(v, 10)), "e20": off(ema(v, 20)), "e50": off(ema(v, 50))}
+            "hi": off(max(v)), "e10": off(ema(v, 10)), "e20": off(ema(v, 20)), "e50": off(ema(v, 50)), "px": round(last, 2), "spark": spark(bars)}
 
 
 def leaders_in(mcp, members, day):
@@ -219,13 +228,7 @@ def week_groups(mcp, rows, industry, day):
             except (RuntimeError, KeyError, ValueError) as e:
                 print(f"IN: {r['sym']} candles skipped ({e!r})")
                 continue
-            ds = sorted(bars)
-            close = [bars[d][3] for d in ds]
-            cut = lambda v: [round(x, 2) for x in v[-BARS:]]
-            o, hi, lo = ([bars[d][i] for d in ds] for i in range(3))
-            lead.append({**{k: v if k == "sym" else round(v, 4) for k, v in r.items()},
-                         "spark": {"o": cut(o), "h": cut(hi), "l": cut(lo), "c": cut(close), "e10": cut(ema_list(close, 10)), "e20": cut(ema_list(close, 20)),
-                                   "t": None, "d0": ds[-BARS:][0], "d1": day}})
+            lead.append({**{k: v if k == "sym" else round(v, 4) for k, v in r.items()}, "spark": spark(bars)})
         out.append({"group": g["name"], "r5": g["w1"], "n": len(st), "adv": sum(r["d1"] > 0 for r in st), "leaders": lead})
     if len(out) < 3:
         raise RuntimeError("too few 1-week groups")

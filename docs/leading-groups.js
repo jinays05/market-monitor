@@ -4,15 +4,15 @@
    <script src="leading-groups.js" data-src="data/leading_groups.json" defer></script> */
 (() => {
   const src = document.currentScript?.dataset.src || 'data/leading_groups.json';
-  const css = `#leading-groups{background:var(--card,#fff);color:var(--fg,#1b242d);border:1px solid var(--line,#d8dfe6);border-radius:12px;padding:14px;margin:12px 0;font-size:14px}
+  const css = `#leading-groups{background:var(--card,#fff);color:var(--txt,#1b242d);border:1px solid var(--line,#d8dfe6);border-radius:12px;padding:14px;margin:12px 0;font-size:14px}
 #leading-groups .lg-h{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}#leading-groups h2{font-size:16px;margin:0}
-#leading-groups button{font:inherit;font-size:13px;min-height:36px;padding:4px 12px;border-radius:8px;border:1px solid var(--line,#d8dfe6);background:none;color:inherit;cursor:pointer;margin-left:6px}#leading-groups button[aria-pressed=true]{background:var(--fg,#1b242d);color:var(--card,#fff)}
+#leading-groups button{font:inherit;font-size:13px;min-height:36px;padding:4px 12px;border-radius:8px;border:1px solid var(--line,#d8dfe6);background:none;color:inherit;cursor:pointer;margin-left:6px}#leading-groups button[aria-pressed=true]{background:var(--txt,#1b242d);color:var(--card,#fff)}
 #leading-groups p{margin:6px 0;color:var(--mut,#5d6c79);font-size:13px}#leading-groups p.old{color:var(--warn,#a87400);font-weight:600}
 #leading-groups .lg-s{overflow-x:auto}#leading-groups table{width:100%;color:inherit;font-size:inherit;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #leading-groups th{font-size:12px;color:var(--mut,#5d6c79);text-align:right;font-weight:600;cursor:default;position:static;background:none}#leading-groups td{text-align:right;color:inherit;vertical-align:top;position:static}
 #leading-groups th,#leading-groups td{padding:8px 6px;border-bottom:1px solid var(--line,#d8dfe6)}#leading-groups :is(th,td):first-child,#leading-groups :is(th,td):last-child{text-align:left}
 #leading-groups td.top{font-weight:700;background:color-mix(in srgb,var(--up,#2e8b4a) 18%,transparent)}#leading-groups a{color:var(--acc,#1f6fb5);margin-right:9px;white-space:nowrap}
-#leading-groups .t{font-size:11px;border-radius:5px;padding:1px 6px;margin-left:6px;color:inherit;background:var(--chip,#e9eef3);white-space:nowrap}#leading-groups .lg-k{white-space:nowrap;font-size:13px;line-height:1.7}#leading-groups .lg-k span{color:var(--mut,#5d6c79)}#leading-groups small{color:var(--mut,#5d6c79);display:block}`;
+#leading-groups .t{font-size:11px;border-radius:5px;padding:1px 6px;margin-left:6px;color:inherit;background:var(--line,#e9eef3);white-space:nowrap}#leading-groups .lg-k{white-space:nowrap;font-size:13px;line-height:1.7}#leading-groups .lg-k span{color:var(--mut,#5d6c79)}#leading-groups small{color:var(--mut,#5d6c79);display:block}`;
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
   const pct = v => v == null ? '–' : (v > 0 ? '+' : '') + v.toFixed(1) + '%';
   const tv = (mk, s) => 'https://www.tradingview.com/chart/?symbol=' + encodeURIComponent(mk === 'IN' ? 'NSE:' + s.replace(/[&-]/g, '_') : s.replace(/-/g, '.'));

@@ -209,9 +209,10 @@ def week_groups(mcp, rows, industry, day):
         st = [r for r in (stock(s, g["w1_base"]) for s in members_of(g["name"], industry)) if r]
         if len(st) < 3:
             continue
-        lively = [r for r in st if r["adr"] >= 4]
+        rose = [r for r in st if r["r5"] > 0]   # a stock that fell is never a leader
+        lively = [r for r in rose if r["adr"] >= 4]
         lead = []
-        for r in sorted(lively if len(lively) >= 2 else st, key=lambda r: -r["r5"])[:PER_GROUP]:
+        for r in sorted(lively if len(lively) >= 2 else rose, key=lambda r: -r["r5"])[:PER_GROUP]:
             try:   # older bars make the EMAs accurate from the first candle shown
                 bars = {**bars_of(mcp.call("get_stock_history", symbol=r["sym"], months=3, endDate=seen[r["sym"]]["older"]))}
                 bars = adjust(mcp, r["sym"], {**bars, **bars_of(mcp.call("get_stock_history", symbol=r["sym"], months=3, endDate=day))}, day)

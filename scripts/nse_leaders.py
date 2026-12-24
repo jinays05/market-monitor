@@ -11,6 +11,7 @@ BENCH = "Nifty 500"
 PERIODS = {"w1": "1W", "m1": "1M", "m3": "3M", "m6": "6M"}
 LISTS = ("m1", "m3", "m6")
 TOP, MIN_LISTS, PER_GROUP = 5, 2, 4
+WEEK_GROUPS, BARS = 8, 45   # 1-week section: sectors shown, candles per stock
 
 # NSE index -> an industry in the Nifty 500 list (refreshed automatically) or a hand-kept list of members.
 # The server does not publish index members. Review the hand-kept lists when NSE rebalances (March, September).
@@ -91,11 +92,26 @@ class Mcp:
         return d
 
 
-def ema(v, n):
-    k, e = 2 / (n + 1), v[0]
+def ema_list(v, n):
+    k, out = 2 / (n + 1), [v[0]]
     for x in v[1:]:
-        e += k * (x - e)
-    return e
+        out.append(out[-1] + k * (x - out[-1]))
+    return out
+
+
+def ema(v, n):
+    return ema_list(v, n)[-1]
+
+
+def adjust(mcp, s, bars, day):
+    """Put bars {date: [o, h, l, c]} on today's share basis using NSE's split and bonus factors."""
+    acts = mcp.call("get_corporate_actions", symbol=s, fromDate=min(bars), toDate=day)
+    if acts.get("warning"):
+        raise RuntimeError(acts["warning"])
+    for x in acts["actions"]:
+        f = x.get("adjustmentFactor") or 1
+        bars = {d: [v * f for v in b] if d < x["exDate"] else b for d, b in bars.items()}
+    return bars
 
 
 def sector_rows(mcp):
@@ -107,7 +123,7 @@ def sector_rows(mcp):
             d = mcp.call("get_index_performance", indexName=name, date="today")
             if d["date"] != day:
                 raise RuntimeError(f"dated {d['date']}, expected {day}")
-            rows.append({"name": name, **{k: d["returns"][p]["return_pct"] for k, p in PERIODS.items()}})
+            rows.append({"name": name, "w1_base": d["returns"]["1W"]["base_date"], **{k: d["returns"][p]["return_pct"] for k, p in PERIODS.items()}})
         except (RuntimeError, KeyError, ValueError) as e:
             print(f"IN: {name} skipped ({e!r})")
     if len(rows) < 0.8 * len(SECTORS):
@@ -127,14 +143,8 @@ def stock_row(mcp, s, day):
         raise RuntimeError("no price for " + day)
     a = mcp.call("get_stock_history", symbol=s, months=3, endDate=day)
     b = mcp.call("get_stock_history", symbol=s, months=3, endDate=a["next_end_date"])
-    close = {x["date"]: x["close"] for x in b["data"] + a["data"] if x["close"] > 0}
-    acts = mcp.call("get_corporate_actions", symbol=s, fromDate=min(close), toDate=day)
-    if acts.get("warning"):
-        raise RuntimeError(acts["warning"])
-    for x in acts["actions"]:
-        f = x.get("adjustmentFactor") or 1
-        close = {d: c * f if d < x["exDate"] else c for d, c in close.items()}
-    v = [close[d] for d in sorted(close)]
+    close = adjust(mcp, s, {x["date"]: [x["close"]] for x in b["data"] + a["data"] if x["close"] > 0}, day)
+    v = [close[d][0] for d in sorted(close)]
     if len(v) < 100:
         raise RuntimeError("under 100 sessions of history")
     last = v[-1]
@@ -160,6 +170,65 @@ def leaders_in(mcp, members, day):
             print(f"IN: {s} skipped ({e!r})")
     good = [r for r in out if r["m3"] > 0 and r["hi"] >= -15]
     return sorted(good, key=lambda r: -r["m3"])[:PER_GROUP]
+
+
+def bars_of(d):
+    return {x["date"]: [x["open"], x["high"], x["low"], x["close"]] for x in d["data"] if min(x["open"], x["high"], x["low"], x["close"]) > 0}
+
+
+def week_groups(mcp, rows, industry, day):
+    """Best sectors over 1 week, each with its strongest stocks and their candles (same fields as pipeline.py groups)."""
+    seen = {}
+
+    def stock(s, base):
+        if s not in seen:
+            seen[s] = None
+            try:
+                d = mcp.call("get_stock_history", symbol=s, months=3, endDate=day)
+                bars = bars_of(d)
+                ds = sorted(bars)
+                if len(ds) >= 25 and ds[-1] == day:
+                    if any(bars[y][3] < 0.8 * bars[x][3] for x, y in zip(ds, ds[1:])):   # possible split
+                        bars = adjust(mcp, s, bars, day)
+                    seen[s] = {"bars": bars, "older": d["next_end_date"]}
+            except (RuntimeError, KeyError, ValueError) as e:
+                print(f"IN: {s} skipped ({e!r})")
+        if not seen[s]:
+            return None
+        bars = seen[s]["bars"]
+        ds = sorted(bars)
+        before = [d for d in ds if d <= base]
+        if not before:
+            return None
+        c = lambda d: bars[d][3]
+        return {"sym": s, "r5": 100 * c(day) / c(before[-1]) - 100, "d1": 100 * c(day) / c(ds[-2]) - 100,
+                "adr": sum(100 * (bars[d][1] / bars[d][2] - 1) for d in ds[-20:]) / 20, "px": c(day)}
+
+    out = []
+    for g in sorted(rows, key=lambda g: -g["w1"])[:WEEK_GROUPS]:
+        st = [r for r in (stock(s, g["w1_base"]) for s in members_of(g["name"], industry)) if r]
+        if len(st) < 3:
+            continue
+        lively = [r for r in st if r["adr"] >= 4]
+        lead = []
+        for r in sorted(lively if len(lively) >= 2 else st, key=lambda r: -r["r5"])[:PER_GROUP]:
+            try:   # older bars make the EMAs accurate from the first candle shown
+                bars = {**bars_of(mcp.call("get_stock_history", symbol=r["sym"], months=3, endDate=seen[r["sym"]]["older"]))}
+                bars = adjust(mcp, r["sym"], {**bars, **bars_of(mcp.call("get_stock_history", symbol=r["sym"], months=3, endDate=day))}, day)
+            except (RuntimeError, KeyError, ValueError) as e:
+                print(f"IN: {r['sym']} candles skipped ({e!r})")
+                continue
+            ds = sorted(bars)
+            close = [bars[d][3] for d in ds]
+            cut = lambda v: [round(x, 2) for x in v[-BARS:]]
+            o, hi, lo = ([bars[d][i] for d in ds] for i in range(3))
+            lead.append({**{k: v if k == "sym" else round(v, 4) for k, v in r.items()},
+                         "spark": {"o": cut(o), "h": cut(hi), "l": cut(lo), "c": cut(close), "e10": cut(ema_list(close, 10)), "e20": cut(ema_list(close, 20)),
+                                   "t": None, "d0": ds[-BARS:][0], "d1": day}})
+        out.append({"group": g["name"], "r5": g["w1"], "n": len(st), "adv": sum(r["d1"] > 0 for r in st), "leaders": lead})
+    if len(out) < 3:
+        raise RuntimeError("too few 1-week groups")
+    return out
 
 
 def tracked(path):
@@ -191,7 +260,12 @@ def analyse(industry, old, dash="data/IN.json", mcp=None):
     lead.sort(key=lambda g: (-g["lists"], g["score"]))
     if lead and not any(g["stocks"] for g in lead):
         raise RuntimeError("NSE returned no usable stock data")
+    try:
+        week = week_groups(mcp, rows, industry, day)
+    except Exception as e:   # the page then shows the Yahoo version of this section
+        print(f"::warning::NSE 1-week groups failed: {e!r}")
+        week = None
     names = {g["name"] for g in lead}
     early = sorted((g for g in rows if g["r_m1"] <= TOP and g["m1"] > 0 and g["name"] not in names), key=lambda g: g["r_m1"])
-    return {"source": "NSE", "session": day, "total": len(rows), "top_n": TOP, "min_lists": MIN_LISTS, "bench": {"name": BENCH, **bench},
+    return {"source": "NSE", "session": day, "total": len(rows), "top_n": TOP, "min_lists": MIN_LISTS, "bench": {"name": BENCH, **bench}, "week": week,
             "leaders": lead, "emerging": [g["name"] for g in early], "dropped": [n for n in prev if n not in names], "previous": prev}

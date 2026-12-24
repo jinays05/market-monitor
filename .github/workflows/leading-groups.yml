@@ -1,8 +1,6 @@
 name: Leading groups
 on:
   workflow_dispatch:
-  push:
-    branches: [leading-groups-top]
   schedule:
     - cron: '47 21 * * 1-5'   # weekdays, after the US and India close
 permissions:

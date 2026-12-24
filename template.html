@@ -82,6 +82,7 @@ details summary{cursor:pointer;color:var(--mut)}
 </div>
 <div id="tvm" role="dialog" aria-modal="true" aria-label="TradingView chart"><div class="box"><div class="bar"><b id="tvt"></b><span class="mut sm" id="tvmsg"></span><span class="sp"></span><a id="tvl" target="_blank" rel="noopener" class="sm">Open on TradingView ↗</a><button id="tvx">Close</button></div><div id="tvbox"></div></div></div>
 <script id="seed" type="application/json">__SEED__</script>
+<script src="leading-groups.js?v=2"></script>
 <script>
 const SCHEDULE={US:{tz:'ET',t:['08:30','12:30','16:45'],labels:['Pre-market','Midday','After close']},
                 IN:{tz:'IST',t:['08:30','12:30','16:15'],labels:['Pre-open','Midday','After close']}};
@@ -141,6 +142,16 @@ const BR=[['nhnl','Net new 52w highs − lows',0,null],['up4','Stocks up ≥4% (
 ['udv','Up-volume share %',0,50],['ew','Equal-weight gap, 5d (pts)',1,null]];
 let span=20,tf='all',wf='all',ws='default';
 
+// ---- group rankings (data/leading_groups.json, written by the "Leading groups" workflow)
+let LG;   // undefined = loading, null = failed
+async function loadGroups(){
+  try{const r=await fetch(`data/leading_groups.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw 0;
+    const j=await r.json();if(LG&&JSON.stringify(j)===JSON.stringify(LG))return;LG=j}catch(e){if(LG)return;LG=null}
+  render()}
+function nseWeek(m){   // India: NSE's 1-week groups, unless missing or more than 4 days behind the page
+  const d=LG&&LG.markets&&LG.markets.IN;
+  return cur==='IN'&&d&&d.source==='NSE'&&d.week&&(Date.parse(m.session)-Date.parse(d.session))/864e5<=4?d:null}
+
 function render(){
   const m=DB[cur];const app=$('#app');
   $('#tabs').innerHTML=Object.keys(DB).map(k=>`<button class="tab ${k===cur?'on':''}" data-m="${k}">${esc(DB[k].name)}</button>`).join('');
@@ -162,6 +173,8 @@ function render(){
   <ul class="why">${R.why.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>
   <div class="mut sm" style="margin-top:8px">Last ${R.history.length} sessions</div><div class="strip">${R.history.map(x=>`<i class="${x.label}" title="${x.d}: ${x.label} (${x.score})"></i>`).join('')}</div></div>`;
 
+  h+=`<div id="leading-groups"></div>`;
+
   // pre-market extras
   const X=m.extras||{};
   if(X.futures||X.premarket){
@@ -181,9 +194,10 @@ function render(){
    <div style="font-size:20px;color:var(--hi)">${f(i.last,2)}</div><div class="sm">today ${pc(i.d1)} · 5d ${pc(i.d5)}</div>${spark(i.spark,240,38,i.d5>=0?'var(--up)':'var(--dn)')}</div>`).join('')}</div>`;
 
   // groups
-  h+=`<h2>Leading groups (5-day, equal-weight)</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${m.groups.map(g=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(g.group)}</h3><span class="sp"></span>${pc(g.r5)}</div>
-   <div class="mut sm">${g.adv}/${g.n} advancing today</div><div class="lead">${g.leaders.map(l=>`<div class="lc"><div class="row sm">${tk(l.sym)}<span class="mut">${px(m,l.px)}</span><span class="sp"></span>${pc(l.r5,0)}</div>${l.spark?mini(l.spark,true):''}<div class="mut" style="font-size:11px">ADR ${f(l.adr)}% · today ${pc(l.d1)}</div></div>`).join('')}</div></div>`).join('')}</div>
-   <div class="mut sm">Leaders: top 5-day gainers in each group (ADR ≥ 4% when available). Candles with EMA10 (blue) and EMA20 (amber).</div>`;
+  const wk=nseWeek(m),GR=wk?wk.week:m.groups;
+  h+=`<h2>${wk?'Leading groups (1 week, NSE sectors)':'Leading groups (5-day, equal-weight)'}</h2><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${GR.map(g=>`<div class="card"><div class="row"><h3 style="margin:0">${esc(g.group)}</h3><span class="sp"></span>${pc(g.r5)}</div>
+   <div class="mut sm">${g.adv}/${g.n} advancing ${wk?'on '+esc(wk.session):'today'}</div><div class="lead">${g.leaders.map(l=>`<div class="lc"><div class="row sm">${tk(l.sym)}<span class="mut">${px(m,l.px)}</span><span class="sp"></span>${pc(l.r5,0)}</div>${l.spark?mini(l.spark,true):''}<div class="mut" style="font-size:11px">ADR ${f(l.adr)}% · ${wk?'1 day':'today'} ${pc(l.d1)}</div></div>`).join('')}</div></div>`).join('')}</div>
+   <div class="mut sm">${wk?`NSE closing data for ${esc(wk.session)}, for information only. `:''}Leaders: top ${wk?'1-week':'5-day'} gainers in each group (ADR ≥ 4% when ${wk?'two or more qualify':'available'}). Candles with EMA10 (blue) and EMA20 (amber).</div>`;
 
   // movers
   h+=`<h2>Biggest movers today</h2><div class="g2">${[['Gainers',m.movers.up],['Decliners',m.movers.dn]].map(([t,a])=>`<div class="card"><h3>${t}</h3><table><tr><th>Stock</th><th class="n">Price</th><th class="n">Today</th></tr>${a.map(r=>`<tr><td>${tk(r.sym)} <span class="mut sm">${esc(r.group)}</span></td><td class="n">${px(m,r.px)}</td><td class="n">${pc(r.d1)}</td></tr>`).join('')}</table></div>`).join('')}</div>`;
@@ -221,6 +235,7 @@ function render(){
   h+=`<h2>History</h2><div id="hist"><span class="mut sm">Loading…</span></div>`;
   app.innerHTML=h;
   enhance(app);
+  LeadingGroups.draw($('#leading-groups'),LG,cur);
   loadHistory();
   updBar();
   if($('#wf')){$('#wf').onchange=e=>{wf=e.target.value;render()};$('#ws').onchange=e=>{ws=e.target.value;render()}}
@@ -350,7 +365,7 @@ function isOpen(k){const z=MH[k];if(!z)return false;
   const p=new Intl.DateTimeFormat('en-US',{timeZone:z.tz,weekday:'short',hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(new Date());
   const g=n=>p.find(x=>x.type===n).value,wd=g('weekday');if(wd==='Sat'||wd==='Sun')return false;
   const m=(+g('hour'))*60+(+g('minute'));return m>=z.o&&m<z.c}
-async function refresh(force){ // pick up new data without reloading the page
+async function refresh(force){if(force)loadGroups(); // pick up new data without reloading the page
   for(const k of Object.keys(DB)){
     if(!force&&!isOpen(k))continue;
     try{const r=await fetch(`data/${k}.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)continue;
@@ -361,9 +376,7 @@ try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.
 $('#theme').onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch(e){}};
 if(!DB[cur])cur=Object.keys(DB)[0];
 $('#foot').innerHTML='Data: Yahoo Finance via yfinance (delayed, unofficial). Breadth is computed on the universe shown above, so counts differ from Stockbee/Stage2Stocks. Not investment advice.';
-render();
+render();loadGroups();
 </script>
-<div id="leading-groups"></div>
-<script src="leading-groups.js" data-src="data/leading_groups.json" defer></script>
 </body>
 </html>

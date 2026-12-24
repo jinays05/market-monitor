@@ -22,7 +22,7 @@ def closes(sym):
 def tool(name, a):
     if name == "get_index_performance":
         i = 0 if a["indexName"] == nl.BENCH else 25 - list(nl.SECTORS).index(a["indexName"])
-        return {"date": DAY, "returns": {p: {"return_pct": i / 2} for p in ("1W", "1M", "3M", "6M")}}
+        return {"date": DAY, "returns": {p: {"return_pct": i / 2, "base_date": "2026-12-17"} for p in ("1W", "1M", "3M", "6M")}}
     if name == "compare_stocks":
         assert 2 <= len(a["symbols"]) <= 10
         return {"stocks": [{"symbol": s, "return_pct": -68.0 if s == SPLIT else ret(s)} for s in a["symbols"]]}
@@ -31,7 +31,7 @@ def tool(name, a):
     if name == "get_stock_history":
         ds = [d for d in DAYS if d <= a["endDate"]][-62:]
         c = closes(a["symbol"])
-        return {"data": [{"date": d, "close": c[d]} for d in ds], "next_end_date": (dt.date.fromisoformat(ds[0]) - dt.timedelta(1)).isoformat()}
+        return {"data": [{"date": d, "open": c[d], "high": c[d] * 1.05, "low": c[d], "close": c[d]} for d in ds], "next_end_date": (dt.date.fromisoformat(ds[0]) - dt.timedelta(1)).isoformat()}
     if name == "get_corporate_actions":
         return {"actions": [{"exDate": "2026-11-10", "actionType": "SPLIT", "adjustmentFactor": 0.2}] if a["symbol"] == SPLIT else []}
 
@@ -85,6 +85,16 @@ class Nse(unittest.TestCase):
         self.assertEqual(out[0]["s"], SPLIT)
         self.assertEqual(out[0]["hi"], 0)
         self.assertTrue(0 < out[0]["e10"] < out[0]["e20"] < out[0]["e50"] < 30)
+
+    def test_week(self):
+        w = nl.analyse(self.ind, {}, dash="missing.json", mcp=nl.Mcp(self.url))["week"]
+        self.assertEqual([g["group"] for g in w], list(nl.SECTORS)[:nl.WEEK_GROUPS])
+        rows = [{"name": "Nifty India Defence", "w1": 1, "w1_base": "2026-12-17"}] + [{"name": n, "w1": 0, "w1_base": "2026-12-17"} for n in ("Nifty Pharma", "Nifty Hospitals")]
+        top = nl.week_groups(nl.Mcp(self.url), rows, {}, DAY)[0]["leaders"][0]
+        self.assertEqual(top["sym"], SPLIT)
+        self.assertLess(max(top["spark"]["c"]), 200)   # split removed from the candles
+        self.assertEqual({len(top["spark"][k]) for k in ("o", "h", "l", "c", "e10", "e20")}, {nl.BARS})
+        self.assertAlmostEqual(top["adr"], 5, 3)
 
     def test_failure_raises(self):
         FAIL["on"] = True

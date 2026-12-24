@@ -1,0 +1,243 @@
+{
+ "markets": {
+  "US": {
+   "session": "2026-12-22",
+   "total": 128,
+   "stocks_used": 1489,
+   "top_n": 10,
+   "min_lists": 2,
+   "leaders": [
+    {
+     "name": "Cable & Satellite",
+     "n": 3,
+     "above50": 100,
+     "w1": 4.42,
+     "m1": 23.2,
+     "m3": 27.17,
+     "m6": 22.44,
+     "stocks": [
+      {
+       "s": "VSNT",
+       "m3": 27.2,
+       "hi": -8.7
+      },
+      {
+       "s": "CMCSA",
+       "m3": 21.3,
+       "hi": -13.7
+      }
+     ],
+     "r_m1": 3,
+     "r_m3": 1,
+     "r_m6": 15,
+     "lists": 2,
+     "score": 19,
+     "new": false,
+     "cooling": false
+    },
+    {
+     "name": "Broadcasting",
+     "n": 4,
+     "above50": 100,
+     "w1": 5.34,
+     "m1": 11.13,
+     "m3": 20.22,
+     "m6": 35.5,
+     "stocks": [
+      {
+       "s": "SIRI",
+       "m3": 25.7,
+       "hi": -2.5
+      },
+      {
+       "s": "FOX",
+       "m3": 14.8,
+       "hi": -2.5
+      },
+      {
+       "s": "FOXA",
+       "m3": 14.3,
+       "hi": -3.0
+      }
+     ],
+     "r_m1": 18,
+     "r_m3": 3,
+     "r_m6": 7,
+     "lists": 2,
+     "score": 28,
+     "new": false,
+     "cooling": true
+    },
+    {
+     "name": "IT Consulting & Other Services",
+     "n": 11,
+     "above50": 55,
+     "w1": 5.69,
+     "m1": 3.43,
+     "m3": 15.99,
+     "m6": 46.52,
+     "stocks": [
+      {
+       "s": "DXC",
+       "m3": 36.9,
+       "hi": -8.7
+      },
+      {
+       "s": "IBM",
+       "m3": 21.5,
+       "hi": -13.5
+      },
+      {
+       "s": "TDC",
+       "m3": 10.6,
+       "hi": -14.7
+      }
+     ],
+     "r_m1": 53,
+     "r_m3": 10,
+     "r_m6": 1,
+     "lists": 2,
+     "score": 64,
+     "new": false,
+     "cooling": true
+    },
+    {
+     "name": "Data Processing & Outsourced Services",
+     "n": 6,
+     "above50": 50,
+     "w1": 4.13,
+     "m1": 2.73,
+     "m3": 17.51,
+     "m6": 33.43,
+     "stocks": [
+      {
+       "s": "EXLS",
+       "m3": 29.0,
+       "hi": -2.3
+      },
+      {
+       "s": "G",
+       "m3": 27.8,
+       "hi": -8.9
+      },
+      {
+       "s": "BR",
+       "m3": 21.0,
+       "hi": -11.8
+      }
+     ],
+     "r_m1": 56,
+     "r_m3": 9,
+     "r_m6": 9,
+     "lists": 2,
+     "score": 74,
+     "new": false,
+     "cooling": true
+    }
+   ],
+   "emerging": [
+    "Alternative Carriers",
+    "Communications Equipment",
+    "Technology Hardware, Storage & Peripherals",
+    "Wireless Telecommunication Services",
+    "Electronic Manufacturing Services",
+    "Construction & Engineering",
+    "Gold",
+    "Heavy Electrical Equipment",
+    "Oil & Gas Drilling"
+   ],
+   "dropped": [],
+   "previous": []
+  },
+  "IN": {
+   "session": "2026-12-22",
+   "total": 19,
+   "stocks_used": 499,
+   "top_n": 3,
+   "min_lists": 2,
+   "leaders": [
+    {
+     "name": "Healthcare",
+     "n": 44,
+     "above50": 84,
+     "w1": 0.32,
+     "m1": 4.99,
+     "m3": 8.11,
+     "m6": 15.14,
+     "stocks": [
+      {
+       "s": "LAURUSLABS",
+       "m3": 46.4,
+       "hi": 0.0
+      },
+      {
+       "s": "DIVISLAB",
+       "m3": 37.9,
+       "hi": 0.0
+      },
+      {
+       "s": "GLENMARK",
+       "m3": 36.1,
+       "hi": 0.0
+      },
+      {
+       "s": "SAILIFE",
+       "m3": 32.3,
+       "hi": -1.8
+      }
+     ],
+     "r_m1": 1,
+     "r_m3": 2,
+     "r_m6": 1,
+     "lists": 3,
+     "score": 4,
+     "new": false,
+     "cooling": false
+    },
+    {
+     "name": "Information Technology",
+     "n": 25,
+     "above50": 52,
+     "w1": -2.49,
+     "m1": 1.97,
+     "m3": 8.78,
+     "m6": 7.92,
+     "stocks": [
+      {
+       "s": "LTTS",
+       "m3": 41.4,
+       "hi": 0.0
+      },
+      {
+       "s": "CYIENT",
+       "m3": 40.7,
+       "hi": 0.0
+      },
+      {
+       "s": "BBOX",
+       "m3": 39.8,
+       "hi": -0.5
+      },
+      {
+       "s": "COFORGE",
+       "m3": 25.5,
+       "hi": -0.9
+      }
+     ],
+     "r_m1": 2,
+     "r_m3": 1,
+     "r_m6": 2,
+     "lists": 3,
+     "score": 5,
+     "new": false,
+     "cooling": false
+    }
+   ],
+   "emerging": [
+    "Chemicals"
+   ],
+   "dropped": [],
+   "previous": []
+  }
+ }
+}

@@ -1,6 +1,8 @@
 name: Leading groups
 on:
   workflow_dispatch:
+  push:
+    branches: [nse-leaders]   # test run for the NSE change; remove after merging
   schedule:
     - cron: '47 21 * * 1-5'   # weekdays, after the US and India close
 permissions:
@@ -18,9 +20,14 @@ jobs:
       - run: pip install --quiet yfinance pandas lxml
       - name: Find leading groups
         run: python scripts/leading_groups.py
+      - name: Publish to the page folder
+        run: |
+          mkdir -p docs/data
+          cp leading-groups.js docs/leading-groups.js
+          cp data/leading_groups.json docs/data/leading_groups.json
       - name: Save if changed
         run: |
-          git add data/leading_groups.json data/group_members.json
+          git add data/leading_groups.json data/group_members.json docs/leading-groups.js docs/data/leading_groups.json
           git diff --cached --quiet && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

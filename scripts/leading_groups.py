@@ -64,6 +64,9 @@ def members_in():
     raise RuntimeError(err)
 
 
+OHLC = {}   # symbol -> daily bars, for the leaders' charts
+
+
 def prices(symbols):
     import yfinance as yf
     got, todo = {}, list(symbols)
@@ -79,12 +82,25 @@ def prices(symbols):
                 c = close[s].dropna()
                 if len(c) > 1:
                     got[s] = c
+                    bars = df[["Open", "High", "Low", "Close"]]
+                    OHLC[s] = (bars.xs(s, axis=1, level=1) if isinstance(bars.columns, pd.MultiIndex) else bars).dropna()
             time.sleep(1)
         todo = [s for s in symbols if s not in got]
         if len(todo) < 0.05 * len(symbols):
             break
         time.sleep(15)
     return got
+
+
+def chart(sym, session):
+    """Price, EMA distances and candles for one leader; empty if its bars are missing."""
+    d = OHLC.get(sym)
+    d = d[d.index <= session] if d is not None else None
+    if d is None or len(d) < 60:
+        return {}
+    bars = {t.strftime("%Y-%m-%d"): [float(x) for x in r] for t, r in zip(d.index, d[["Open", "High", "Low", "Close"]].values)}
+    v = [bars[k][3] for k in sorted(bars)]
+    return {"px": round(v[-1], 2), **{f"e{n}": round(100 * v[-1] / nse_leaders.ema(v, n) - 100, 1) for n in (10, 20, 50)}, "spark": nse_leaders.spark(bars)}
 
 
 def analyse(members, px, old):
@@ -97,7 +113,7 @@ def analyse(members, px, old):
         if s not in members or len(c) <= BARS["m6"] or (session - c.index[-1]).days > 5:
             continue
         last = float(c.iloc[-1])
-        rows.append({"s": s.replace(".NS", ""), "g": members[s], "hi": last / float(c.max()) * 100 - 100,
+        rows.append({"sym": s, "s": s.replace(".NS", ""), "g": members[s], "hi": last / float(c.max()) * 100 - 100,
                      "a50": last > float(c.tail(50).mean()), **{k: last / float(c.iloc[-1 - n]) * 100 - 100 for k, n in BARS.items()}})
     d = pd.DataFrame(rows)
     groups = []
@@ -106,7 +122,7 @@ def analyse(members, px, old):
             continue
         best = m[(m.hi >= -15) & (m.m3 > 0)].sort_values("m3", ascending=False).head(4)
         groups.append({"name": name, "n": len(m), "above50": round(100 * m.a50.mean()), **{k: round(float(m[k].median()), 2) for k in BARS},
-                       "stocks": [{"s": r.s, "m3": round(r.m3, 1), "hi": round(r.hi, 1)} for r in best.itertuples()]})
+                       "stocks": [{"sym": r.sym, "s": r.s, "m1": round(r.m1, 1), "m3": round(r.m3, 1), "hi": round(r.hi, 1)} for r in best.itertuples()]})
     if len(groups) < 8:
         raise RuntimeError(f"only {len(groups)} groups")
     top = min(10, max(3, round(len(groups) / 6)))
@@ -121,6 +137,8 @@ def analyse(members, px, old):
         if len(hits) >= MIN_LISTS:
             lead.append({**g, "lists": len(hits), "score": sum(g["r_" + k] for k in LISTS), "new": bool(prev) and g["name"] not in prev, "cooling": "m1" not in hits})
     lead.sort(key=lambda g: (-g["lists"], g["score"]))
+    for g in lead:
+        g["stocks"] = [{**x, **chart(x.pop("sym"), session)} for x in g["stocks"]]
     names = {g["name"] for g in lead}
     early = sorted((g for g in groups if g["r_m1"] <= top and g["m1"] > 0 and g["name"] not in names), key=lambda g: g["r_m1"])
     return {"session": day, "total": len(groups), "stocks_used": len(d), "top_n": top, "min_lists": MIN_LISTS, "leaders": lead,
@@ -135,10 +153,10 @@ def load(path):
         return {}
 
 
-def save(path, data):
+def save(path, data, indent=1):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1, ensure_ascii=False)
+        json.dump(data, f, indent=indent, separators=None if indent else (",", ":"), ensure_ascii=False)
     os.replace(path + ".tmp", path)
 
 
@@ -177,7 +195,7 @@ def main():
     if not ok:
         sys.exit("Neither market could be updated. The old data was kept.")
     save(CACHE, cache)
-    save(OUT, data)
+    save(OUT, data, indent=None)
 
 
 if __name__ == "__main__":

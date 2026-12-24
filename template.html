@@ -82,7 +82,7 @@ details summary{cursor:pointer;color:var(--mut)}
 </div>
 <div id="tvm" role="dialog" aria-modal="true" aria-label="TradingView chart"><div class="box"><div class="bar"><b id="tvt"></b><span class="mut sm" id="tvmsg"></span><span class="sp"></span><a id="tvl" target="_blank" rel="noopener" class="sm">Open on TradingView ↗</a><button id="tvx">Close</button></div><div id="tvbox"></div></div></div>
 <script id="seed" type="application/json">__SEED__</script>
-<script src="leading-groups.js?v=2"></script>
+<script src="leading-groups.js?v=3"></script>
 <script>
 const SCHEDULE={US:{tz:'ET',t:['08:30','12:30','16:45'],labels:['Pre-market','Midday','After close']},
                 IN:{tz:'IST',t:['08:30','12:30','16:15'],labels:['Pre-open','Midday','After close']}};
@@ -235,7 +235,7 @@ function render(){
   h+=`<h2>History</h2><div id="hist"><span class="mut sm">Loading…</span></div>`;
   app.innerHTML=h;
   enhance(app);
-  LeadingGroups.draw($('#leading-groups'),LG,cur);
+  LeadingGroups.draw($('#leading-groups'),LG,cur,{tk,mini,px:v=>px(m,v)});
   loadHistory();
   updBar();
   if($('#wf')){$('#wf').onchange=e=>{wf=e.target.value;render()};$('#ws').onchange=e=>{ws=e.target.value;render()}}
@@ -248,7 +248,7 @@ function render(){
 // ---- click a ticker -> TradingView chart (free embeddable Advanced Chart widget; falls back to a link)
 const SEL=new Set();
 const tk=s=>`<input type="checkbox" class="sel" data-s="${esc(s)}" ${SEL.has(cur+':'+s)?'checked':''} aria-label="Select ${esc(s)}"><b class="tk" data-s="${esc(s)}" role="button" tabindex="0" title="Open TradingView chart">${esc(s)}</b>`;
-function tvSymbol(s){return cur==='IN'?'NSE:'+s:s.replace(/-/g,'.')}
+function tvSymbol(s){return cur==='IN'?'NSE:'+s.replace(/[&-]/g,'_'):s.replace(/-/g,'.')}
 let tvLoad=null;
 function loadTV(){if(window.TradingView)return Promise.resolve();
   return tvLoad||(tvLoad=new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://s3.tradingview.com/tv.js';e.onload=ok;e.onerror=()=>{tvLoad=null;no()};document.head.appendChild(e)}))}

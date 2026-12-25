@@ -722,6 +722,7 @@ LOPE,Grand Canyon Education,Education Services
 LPX,Louisiana-Pacific,Building Products
 LSCC,Lattice Semiconductor,Semiconductors
 LSTR,Landstar System,Cargo Ground Transportation
+LTH,"Life Time, Inc.",Leisure Facilities
 M,Macy's,Broadline Retail
 MANH,Manhattan Associates,Application Software
 MAT,Mattel,Leisure Products
@@ -846,6 +847,7 @@ SUI,Sun Communities,Single-Family Residential REITs
 SWX,Southwest Gas Corp,Gas Utilities
 SYNA,Synaptics,Semiconductors
 TEX,Terex,Construction Machinery & Heavy Transportation Equipment
+TGTX,TG Therapeutics,Biotechnology
 THC,Tenet Health,Health Care Facilities
 THG,Hanover Insurance,Property & Casualty Insurance
 THO,Thor Industries,Leisure Products
@@ -886,7 +888,6 @@ WCC,WESCO International,Trading Companies & Distributors
 WEX,WEX Inc.,Transaction & Payment Processing Services
 WFRD,Weatherford International,Oil & Gas Equipment & Services
 WH,Wyndham Hotels & Resorts,"Hotels, Resorts & Cruise Lines"
-WHR,Whirlpool Corporation,Household Appliances
 WING,Wingstop,Restaurants
 WLK,Westlake Corporation,Specialty Chemicals
 WMG,Warner Music Group,Movies & Entertainment
@@ -1216,7 +1217,6 @@ LQDA,Liquidia Corporation,Pharmaceuticals
 LQDT,"Liquidity Services, Inc.",Diversified Support Services
 LRN,"Stride, Inc.",Education Services
 LTC,"LTC Properties, Inc.",Health Care REITs
-LTH,"Life Time Group Holdings, Inc.",Leisure Facilities
 LUMN,Lumen Technologies,Alternative Carriers
 LW,Lamb Weston,Packaged Foods & Meats
 LYFT,"Lyft, Inc.",Passenger Ground Transportation
@@ -1419,7 +1419,6 @@ TDW,"Tidewater, Inc.",Oil & Gas Equipment & Services
 TENB,"Tenable, Inc.",Application Software
 TFIN,"Triumph Bancorp, Inc.",Regional Banks
 TFX,Teleflex,Health Care Equipment
-TGTX,"TG Therapeutics, Inc.",Biotechnology
 THRM,Gentherm Incorporated,Automotive Parts & Equipment
 TILE,"Interface, Inc.",Office Services & Supplies
 TMDX,"TransMedics Group, Inc.",Health Care Equipment

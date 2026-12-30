@@ -63,6 +63,23 @@ def load_universe(mkt, demo):
         raise
 
 
+def add_theme_stocks(mkt, u):
+    """Add theme stocks outside the index lists as scan-only: SIP/EP, tracker and movers see them, breadth does not."""
+    u = u.assign(scan_only=False)
+    try:
+        with open(os.path.join(DATA, f"themes_{mkt}.json"), encoding="utf-8") as f:
+            t = json.load(f)
+    except (OSError, ValueError) as e:
+        if mkt == "US": print(f"[warn] theme list unavailable ({e})", file=sys.stderr)
+        return u
+    have, rows = set(u.symbol), []
+    for theme, syms in t["themes"].items():
+        for s in syms:
+            if s not in have:
+                have.add(s); rows.append(dict(symbol=s, name=t["names"].get(s, s), group=theme, scan_only=True))
+    return pd.concat([u, pd.DataFrame(rows)], ignore_index=True) if rows else u
+
+
 def load_prices(tickers, period="15mo"):
     """Download daily bars in small chunks, then retry whatever Yahoo dropped (rate limits are common from CI IPs)."""
     import yfinance as yf, time
@@ -224,8 +241,9 @@ def analyze(mkt, phase, u, px, demo, now_utc):
         for k in px: px[k] = px[k].iloc[:-1]
         dates = px["Close"].index; last = dates[-1]; live = False
 
+    extra = set(u.symbol[u["scan_only"].astype(bool)]) if "scan_only" in u else set()
     stock_cols = [t for t in u.symbol if t in px["Close"].columns]
-    got = len(stock_cols) / max(len(u), 1)
+    got = sum(t not in extra for t in stock_cols) / max(len(u) - len(extra), 1)
     if got < 0.7:       # refuse to publish a dashboard built on a failed download
         raise RuntimeError(f"only {len(stock_cols)} of {len(u)} tickers downloaded ({got:.0%}); keeping previous data")
     if len(px["Close"]) > 1 and px["Close"][stock_cols].iloc[-1].notna().mean() < 0.5:
@@ -247,10 +265,12 @@ def analyze(mkt, phase, u, px, demo, now_utc):
         raise RuntimeError(f"only {len(keep)} of {len(stock_cols)} downloaded stocks passed the liquidity filter {why}; keeping previous data")
     C, O, H, L, V, Vadj = (x[keep] for x in (C, O, H, L, V, Vadj))
     uni = u.set_index("symbol").loc[keep]
-    N = len(keep)
+    core = [t for t in keep if t not in extra]           # breadth, regime and 5-day groups use only these
+    N = len(core)
 
     # ---- breadth series
-    R = C / C.shift(1) - 1
+    R_all, C_all, V_all, Vadj_all = C / C.shift(1) - 1, C, V, Vadj
+    R, C, V, Vadj = R_all[core], C[core], V[core], Vadj[core]
     hi52 = C.rolling(252, min_periods=200).max(); lo52 = C.rolling(252, min_periods=200).min()
     nh = ((C >= hi52) & hi52.notna()).sum(axis=1); nl = ((C <= lo52) & lo52.notna()).sum(axis=1)
     volok = (Vadj >= 100000) & (Vadj > Vadj.shift(1))
@@ -266,6 +286,7 @@ def analyze(mkt, phase, u, px, demo, now_utc):
     ew5 = (C / C.shift(5) - 1).median(axis=1) * 100
     gap5 = ew5 - (bench / bench.shift(5) - 1).reindex(ew5.index) * 100
 
+    R, C, V, Vadj = R_all, C_all, V_all, Vadj_all        # from here on: every scanned stock
     NS = 20
     sl = slice(-NS, None)
     breadth = {
@@ -310,7 +331,7 @@ def analyze(mkt, phase, u, px, demo, now_utc):
     tab["adv"] = tab.d1 > 0
 
     groups = []
-    for g, df in tab.groupby("group"):
+    for g, df in tab.loc[core].groupby("group"):
         if len(df) < 5: continue
         groups.append({"group": g, "r5": float(df.r5.clip(-50, 50).mean()), "n": len(df), "adv": int(df.adv.sum()),
                        "leaders": [{"sym": i.replace(".NS", ""), "yf": i, "r5": r.r5, "adr": r.adr, "d1": r.d1}
@@ -419,7 +440,7 @@ def analyze(mkt, phase, u, px, demo, now_utc):
     out = dict(
         market=mkt, name=cfg["name"], cur=cfg["cur"], phase=phase, status=status, demo=demo,
         asof_utc=now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), asof_local=now_l.strftime("%Y-%m-%d %H:%M %Z"),
-        session=last, live=live, universe=N, warnings=warnings,
+        session=last, live=live, universe=N, scan_only=len(keep) - len(core), warnings=warnings,
         regime=regime, breadth=breadth, indexes=indexes, groups=groups, tracker=tracker,
         sip=dict(new=new_sip, active=active_sip), ep=eps, watch=watch, extras=extras,
         movers=dict(
@@ -738,7 +759,7 @@ def main():
             if a.demo:
                 u, px = demo_data(mkt)
             else:
-                u = load_universe(mkt, False)
+                u = add_theme_stocks(mkt, load_universe(mkt, False))
                 idx = list(CFG[mkt]["idx"])
                 px = load_prices(list(u.symbol) + idx)
             res = analyze(mkt, a.phase, u, px, a.demo, now)

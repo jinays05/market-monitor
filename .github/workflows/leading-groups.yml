@@ -1,6 +1,8 @@
 name: Leading groups
 on:
   workflow_dispatch:
+  push:
+    branches: [leading-themes]
   schedule:
     - cron: '47 21 * * 1-5'   # weekdays, after the US and India close
 permissions:
@@ -18,6 +20,12 @@ jobs:
       - run: pip install --quiet yfinance pandas lxml
       - name: Find leading groups
         run: python scripts/leading_groups.py
+      - name: TEMP scan test
+        run: |
+          pip install -q -r requirements.txt
+          python pipeline.py --market US --phase mid 2>&1 | tail -15
+          python -c "import json;t={x for v in json.load(open('data/themes_US.json'))['themes'].values() for x in v};n=json.load(open('data/themes_US.json'))['names'];d=json.load(open('data/US.json'));print('SCAN',d['universe'],d['scan_only'],d['warnings'],'SIP',[(r['sym'],r['group'],r['day']) for r in d['sip']['new']+d['sip']['active'] if r['sym'] in n],'EP',[(r['sym'],r['group'],r['status'],r['grade']) for r in d['ep'] if r['sym'] in n])"
+          git checkout -- data; git clean -fdq data
       - name: Publish to the page folder
         run: |
           mkdir -p docs/data

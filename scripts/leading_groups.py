@@ -8,6 +8,7 @@ Company lists: Wikipedia (US, GICS sub-industry) and NSE (India, industry).
 Prices: Yahoo Finance through yfinance.
 A group's return is the MEDIAN of its stocks, so one big mover cannot carry it.
 A group leads when it ranks near the top in at least 2 of 1, 3 and 6 months.
+US themes (data/themes_US.json, hand-kept) are ranked the same way, against each other.
 If a market fails, its last good data is kept.
 """
 import datetime as dt, io, json, os, sys, time, urllib.request
@@ -18,6 +19,7 @@ import nse_leaders
 
 OUT = os.environ.get("LEADING_GROUPS_OUT", "data/leading_groups.json")
 CACHE = os.path.join(os.path.dirname(OUT) or ".", "group_members.json")
+THEMES = "data/themes_US.json"
 MIN_STOCKS, MIN_LISTS = 3, 2
 BARS = {"w1": 5, "m1": 21, "m3": 63, "m6": 126}
 LISTS = ("m1", "m3", "m6")
@@ -104,6 +106,7 @@ def chart(sym, session):
 
 
 def analyse(members, px, old):
+    """members: symbol -> group, or symbol -> list of groups (themes overlap)."""
     if len(px) < 0.7 * len(members):
         raise RuntimeError(f"prices for only {len(px)} of {len(members)} stocks")
     session = pd.Series([c.index[-1] for c in px.values()]).mode()[0]
@@ -113,8 +116,9 @@ def analyse(members, px, old):
         if s not in members or len(c) <= BARS["m6"] or (session - c.index[-1]).days > 5:
             continue
         last = float(c.iloc[-1])
-        rows.append({"sym": s, "s": s.replace(".NS", ""), "g": members[s], "hi": last / float(c.max()) * 100 - 100,
-                     "a50": last > float(c.tail(50).mean()), **{k: last / float(c.iloc[-1 - n]) * 100 - 100 for k, n in BARS.items()}})
+        row = {"sym": s, "s": s.replace(".NS", ""), "hi": last / float(c.max()) * 100 - 100,
+                     "a50": last > float(c.tail(50).mean()), **{k: last / float(c.iloc[-1 - n]) * 100 - 100 for k, n in BARS.items()}}
+        rows += [{**row, "g": g} for g in ([members[s]] if isinstance(members[s], str) else members[s])]
     d = pd.DataFrame(rows)
     groups = []
     for name, m in d.groupby("g"):
@@ -141,8 +145,22 @@ def analyse(members, px, old):
         g["stocks"] = [{**x, **chart(x.pop("sym"), session)} for x in g["stocks"]]
     names = {g["name"] for g in lead}
     early = sorted((g for g in groups if g["r_m1"] <= top and g["m1"] > 0 and g["name"] not in names), key=lambda g: g["r_m1"])
-    return {"session": day, "total": len(groups), "stocks_used": len(d), "top_n": top, "min_lists": MIN_LISTS, "leaders": lead,
+    return {"session": day, "total": len(groups), "stocks_used": int(d.sym.nunique()), "top_n": top, "min_lists": MIN_LISTS, "leaders": lead,
+            "all": [{k: g[k] for k in ("name", "n", *BARS)} for g in sorted(groups, key=lambda g: g["r_m3"])] if len(groups) <= 40 else None,
             "emerging": [g["name"] for g in early], "dropped": [n for n in prev if n not in names], "previous": prev}
+
+
+def themes_us(px, old):
+    """Rank the themes and keep every theme's returns, so the page can show the full list."""
+    t = load(THEMES)["themes"]
+    members = {}
+    for name, syms in t.items():
+        for s in syms:
+            members.setdefault(s, []).append(name)
+    missing = sorted(s for s in members if s not in px)
+    if missing:
+        print("Themes: no prices for " + ", ".join(missing) + " (delisted or renamed?)")
+    return analyse(members, {s: c for s, c in px.items() if s in members}, old)
 
 
 def load(path):
@@ -186,7 +204,18 @@ def main():
                         print("IN: keeping the last NSE result")
                         continue
                     old = {}
-            r = r or analyse(m, prices(list(m)), old)
+            if not r:
+                extra = [s for v in load(THEMES).get("themes", {}).values() for s in v] if mk == "US" else []
+                px = prices(list(dict.fromkeys([*m, *extra])))
+                r = analyse(m, {s: c for s, c in px.items() if s in m}, old)
+                if extra:
+                    try:
+                        r["themes"] = themes_us(px, old.get("themes", {}))
+                        print("US themes leading: " + (", ".join(g["name"] for g in r["themes"]["leaders"]) or "none"))
+                    except Exception as e:
+                        print(f"::warning::US themes not updated: {e!r}")
+                        if old.get("themes"):
+                            r["themes"] = old["themes"]
             data["markets"][mk] = r
             ok += 1
             print(f"{mk} {r['session']} ({r.get('source', 'Yahoo')}): {r['total']} groups. Leading: " + (", ".join(g["name"] for g in r["leaders"]) or "none"))

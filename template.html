@@ -82,7 +82,7 @@ details summary{cursor:pointer;color:var(--mut)}
 </div>
 <div id="tvm" role="dialog" aria-modal="true" aria-label="TradingView chart"><div class="box"><div class="bar"><b id="tvt"></b><span class="mut sm" id="tvmsg"></span><span class="sp"></span><a id="tvl" target="_blank" rel="noopener" class="sm">Open on TradingView ↗</a><button id="tvx">Close</button></div><div id="tvbox"></div></div></div>
 <script id="seed" type="application/json">__SEED__</script>
-<script src="leading-groups.js?v=3"></script>
+<script src="leading-groups.js?v=4"></script>
 <script>
 const SCHEDULE={US:{tz:'ET',t:['08:30','12:30','16:45'],labels:['Pre-market','Midday','After close']},
                 IN:{tz:'IST',t:['08:30','12:30','16:15'],labels:['Pre-open','Midday','After close']}};
@@ -165,7 +165,7 @@ function render(){
   if(m.demo)h+=`<div class="banner">⚠ Demo mode: synthetic data for layout testing. Not real prices.</div>`;
   h+=`<div class="card"><div class="row"><div class="status"><span class="dot ${stCls}"></span><strong>${esc(m.name)}</strong><span class="mut">session ${esc(m.session)} · ${stTxt}</span></div><div class="sp"></div>
   <div class="phases">${sc.labels.map((l,i)=>`<span class="${i===PH[m.phase]?'on':''}" title="${sc.t[i]} ${sc.tz}">${l}</span>`).join('')}</div></div>
-  <div class="mut sm" style="margin-top:6px">Updated <b id="ago"></b> · ${esc(m.asof_local)} · <span id="arf"></span> · schedule (Mon–Fri): ${sc.t.join(' · ')} ${sc.tz} · universe ${m.universe} liquid stocks</div></div>`;
+  <div class="mut sm" style="margin-top:6px">Updated <b id="ago"></b> · ${esc(m.asof_local)} · <span id="arf"></span> · schedule (Mon–Fri): ${sc.t.join(' · ')} ${sc.tz} · universe ${m.universe} liquid stocks${m.scan_only?` + ${m.scan_only} theme stocks (scans only, not in breadth)`:''}</div></div>`;
 
   // regime
   const R=m.regime;

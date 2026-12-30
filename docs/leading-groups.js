@@ -19,7 +19,7 @@
     if (!styled) { document.head.append(el('style', { textContent: css })); styled = 1; }
     const d = data?.markets?.[mk];
     if (!d) return box.replaceChildren(el('div', { className: 'lg' }, el('h2', { textContent: 'Leading groups' }), el('p', { textContent: data === undefined ? 'Loading…' : 'Could not load the group rankings.' })));
-    box.replaceChildren(section(d, tools), ...(d.themes ? [section(d.themes, tools, true)] : []));
+    box.replaceChildren(...(d.themes ? [section(d.themes, tools, true)] : []), section(d, tools));
   };
   const section = (d, { tk, mini, px }, theme) => {
     const n = d.top_n, nse = d.source === 'NSE', age = (Date.now() - Date.parse(d.session + 'T21:00:00Z')) / 864e5;
@@ -40,7 +40,7 @@
     return el('div', { className: 'lg' }, ...[
       el('h2', { textContent: `Leading ${theme ? 'themes' : 'groups'} (1, 3 and 6 months)` }),
       el('p', { textContent: `Top ${n} of ${d.total} ${theme ? 'themes' : 'industries'} in at least ${d.min_lists} of three periods. ` + (nse ? 'Returns are NSE sector indices; stock returns are adjusted for splits and bonuses.' : `Returns are the median stock in each ${theme ? 'theme. Themes are hand-picked lists, and a stock can be in more than one.' : 'group.'}`) + ' Stocks shown are the strongest over 3 months within 15% of their high. Tick a stock to add it to the list below, or click its name for the full chart.' }),
-      el('div', { className: 'lg-s' }, el('table', { className: 'ns' }, el('thead', {}, el('tr', {}, ...['Group', '1 month', '3 months', '6 months', '1 week'].map(t => el('th', { textContent: t })))),
+      el('div', { className: 'lg-s' }, el('table', { className: 'ns' }, el('thead', {}, el('tr', {}, ...[theme ? 'Theme' : 'Group', '1 month', '3 months', '6 months', '1 week'].map(t => el('th', { textContent: t })))),
         el('tbody', {}, ...(d.leaders.length ? d.leaders.flatMap(row) : [el('tr', {}, el('td', { colSpan: 5, textContent: `No ${theme ? 'theme' : 'group'} qualifies. Leadership is scattered.` }))])))),
       theme && d.all ? el('details', {}, el('summary', { textContent: `All ${d.total} themes, by 3-month return` }), el('table', { className: 'ns' }, el('tbody', {}, ...[['Theme', '1 month', '3 months', '6 months', '1 week']].map(h => el('tr', {}, ...h.map(t => el('th', { textContent: t })))),
         ...[...d.all].sort(ret('m3')).map(g => el('tr', {}, el('td', { textContent: `${g.name} (${g.n})` }), ...['m1', 'm3', 'm6', 'w1'].map(k => el('td', { textContent: pct(g[k]) }))))))) : null,

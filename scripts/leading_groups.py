@@ -88,9 +88,9 @@ def prices(symbols):
                     OHLC[s] = (bars.xs(s, axis=1, level=1) if isinstance(bars.columns, pd.MultiIndex) else bars).dropna()
             time.sleep(1)
         todo = [s for s in symbols if s not in got]
-        if len(todo) < 0.05 * len(symbols):
+        if not todo:
             break
-        time.sleep(15)
+        time.sleep(15 if len(todo) >= 0.05 * len(symbols) else 4)   # Yahoo often drops a few; ask again
     return got
 
 
